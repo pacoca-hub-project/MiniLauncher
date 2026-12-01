@@ -18,15 +18,26 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: gradle
+          # SEM cache: gradle — evita o erro de arquivo não encontrado
 
-      - name: Grant execute permission
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept licenses
+        run: yes | sdkmanager --licenses || true
+
+      - name: Install build tools
+        run: sdkmanager "build-tools;34.0.0" "platforms;android-34"
+
+      - name: Grant execute permission to gradlew
         run: chmod +x gradlew
 
-      - name: Build Release APK
+      - name: Build Release APK (R8 + shrink)
         run: ./gradlew assembleRelease --no-daemon --stacktrace
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx1g"
 
-      - name: Sign APK (debug keystore para teste)
+      - name: Sign APK com debug keystore
         run: |
           $JAVA_HOME/bin/keytool -genkey -v \
             -keystore keystore.jks \
@@ -36,7 +47,7 @@ jobs:
             -validity 10000 \
             -storepass android \
             -keypass android \
-            -dname "CN=micro, OU=micro, O=micro, L=micro, S=micro, C=BR"
+            -dname "CN=micro,O=micro,C=BR"
 
           $JAVA_HOME/bin/jarsigner \
             -verbose \
@@ -47,14 +58,16 @@ jobs:
             -keypass android \
             app/build/outputs/apk/release/app-release-unsigned.apk micro
 
-          $ANDROID_HOME/build-tools/34.0.0/zipalign -v 4 \
+          ${ANDROID_HOME}/build-tools/34.0.0/zipalign -v 4 \
             app/build/outputs/apk/release/app-release-unsigned.apk \
             app/build/outputs/apk/release/micro-launcher.apk
 
       - name: Show APK size
         run: |
-          SIZE=$(wc -c < app/build/outputs/apk/release/micro-launcher.apk)
-          echo "APK size: $SIZE bytes ($(echo "scale=1; $SIZE/1024" | bc) KB)"
+          APK=app/build/outputs/apk/release/micro-launcher.apk
+          BYTES=$(wc -c < "$APK")
+          KB=$(awk "BEGIN {printf \"%.1f\", $BYTES/1024}")
+          echo "✅ APK: $BYTES bytes = ${KB} KB"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
