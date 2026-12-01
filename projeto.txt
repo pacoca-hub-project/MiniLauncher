@@ -1,46 +1,22 @@
 ### ESTRUTURA DO PROJETO ###
 # Nome no GitHub: MiniLauncher
 #
-# ATENÇÃO: Você PRECISA ter TODOS esses arquivos no repositório.
-# O erro "No file matched **.gradle" acontece porque falta
-# gradle/wrapper/gradle-wrapper.jar e gradle-wrapper.properties.
+# O build.yml instala o Gradle 8.6 sozinho: NAO precisa de gradlew,
+# gradlew.bat nem gradle-wrapper.jar. Pode ignorar esses arquivos.
 #
 # MiniLauncher/
-# ├── .github/
-# │   └── workflows/
-# │       └── build.yml
-# ├── app/
-# │   ├── src/main/
-# │   │   ├── AndroidManifest.xml
-# │   │   ├── kotlin/com/micro/launcher/
-# │   │   │   ├── HomeActivity.kt
-# │   │   │   ├── DrawerActivity.kt
-# │   │   │   └── AppAdapter.kt
-# │   │   └── res/
-# │   │       ├── layout/
-# │   │       │   ├── activity_home.xml
-# │   │       │   ├── activity_drawer.xml
-# │   │       │   └── item_app.xml
-# │   │       └── values/
-# │   │           └── strings.xml
-# │   ├── build.gradle
-# │   └── proguard-rules.pro
-# ├── gradle/
-# │   └── wrapper/
-# │       ├── gradle-wrapper.jar   ← BINÁRIO, ver instrução abaixo
-# │       └── gradle-wrapper.properties
-# ├── build.gradle
+# ├── .github/workflows/build.yml
 # ├── settings.gradle
-# ├── gradlew
-# └── gradlew.bat
-#
-# COMO GERAR gradle-wrapper.jar (faça UMA VEZ no PC com Android Studio):
-#   1. Abra o Android Studio
-#   2. Crie um projeto Android vazio qualquer
-#   3. Copie a pasta gradle/wrapper/ daquele projeto para cá
-#   OU instale Gradle 8.6 e rode: gradle wrapper --gradle-version=8.6
-#
-# Depois commite TUDO (incluindo gradlew, gradle-wrapper.jar) no GitHub.
+# ├── build.gradle
+# └── app/
+#     ├── build.gradle
+#     ├── proguard-rules.pro
+#     └── src/main/
+#         ├── AndroidManifest.xml
+#         ├── kotlin/com/micro/launcher/{HomeActivity,DrawerActivity,AppAdapter}.kt
+#         └── res/
+#             ├── layout/{activity_home,activity_drawer,item_app}.xml
+#             └── values/strings.xml
 
 ==================================================
 FILE: settings.gradle
@@ -213,9 +189,8 @@ FILE: app/src/main/AndroidManifest.xml
 
     <application
         android:allowBackup="false"
-        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:theme="@android:style/Theme.NoTitleBar">
+        android:theme="@android:style/Theme.Wallpaper.NoTitleBar">
 
         <activity
             android:name=".HomeActivity"
