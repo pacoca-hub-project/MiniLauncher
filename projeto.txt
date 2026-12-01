@@ -1,11 +1,11 @@
-PROJETO: MiniLauncher v12 (so gaveta, 1 Activity, 1 arquivo Java, zero libs, sem Gradle, sem aapt2)
+PROJETO: MiniLauncher v15
 Suba SOMENTE 2 arquivos no GitHub:
   1) projeto.txt  (na raiz)
   2) .github/workflows/build.yml
 Cada arquivo comeca numa linha "##### FILE: caminho".
 
 ##### FILE: p.pro
--keep public class m.l.A
+-keep class m.l.A { <init>(); }
 -allowaccessmodification
 -repackageclasses ''
 
@@ -16,109 +16,94 @@ import android.app.Activity;
 import android.app.role.RoleManager;
 import android.content.*;
 import android.content.pm.*;
-import android.graphics.*;
-import android.graphics.drawable.*;
 import android.os.Bundle;
-import android.view.*;
+import android.text.*;
+import android.view.View;
 import android.widget.*;
+import java.util.TreeMap;
 
-public class A extends Activity implements AdapterView.OnItemClickListener {
-    GridView grid;
-    int s;
+public class A extends Activity implements AdapterView.OnItemClickListener, TextWatcher {
+    EditText q;
+    ArrayAdapter<String> ad;
+    TreeMap<String, Intent> m;
+    boolean w;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        s = getResources().getDimensionPixelSize(android.R.dimen.app_icon_size);
-        grid = new GridView(this);
-        grid.setNumColumns(4);
-        grid.setOnItemClickListener(this);
-        setContentView(grid);
-        // pede para ser o launcher padrao (Android 10+)
-        if (b == null && android.os.Build.VERSION.SDK_INT >= 29) {
-            RoleManager m = getSystemService(RoleManager.class);
-            if (!m.isRoleHeld(RoleManager.ROLE_HOME))
-                startActivityForResult(m.createRequestRoleIntent(RoleManager.ROLE_HOME), 0);
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(1);
+        q = new EditText(this);
+        q.setSingleLine();
+        q.addTextChangedListener(this);
+        ad = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1);
+        ListView g = new ListView(this);
+        g.setAdapter(ad);
+        g.setOnItemClickListener(this);
+        l.addView(q);
+        l.addView(g, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(l);
+        RoleManager r = getSystemService(RoleManager.class);
+        if (!r.isRoleHeld(RoleManager.ROLE_HOME)) {
+            w = true;
+            startActivityForResult(r.createRequestRoleIntent(RoleManager.ROLE_HOME), 0);
         }
     }
 
-    // monta a lista ao aparecer; em onStop tudo (lista, views, bitmaps) e solto
+    @Override
+    protected void onActivityResult(int a, int b, Intent d) {
+        w = false;
+    }
+
     @Override
     protected void onStart() {
         super.onStart();
         PackageManager pm = getPackageManager();
-        ArrayAdapter<ResolveInfo> list = new ArrayAdapter<ResolveInfo>(this, 0) {
-            @Override
-            public View getView(int i, View v, ViewGroup p) {
-                TextView t = (TextView) v;
-                Bitmap b;
-                if (t == null) {
-                    t = new TextView(A.this);
-                    t.setGravity(17);
-                    t.setSingleLine();
-                    t.setTextSize(12);
-                    // 1 bitmap pequeno por celula, reaproveitado a cada rebind
-                    b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
-                    t.setTag(b);
-                    BitmapDrawable d = new BitmapDrawable(getResources(), b);
-                    d.setBounds(0, 0, s, s);
-                    t.setCompoundDrawables(null, d, null, null);
-                } else b = (Bitmap) t.getTag();
-                ResolveInfo r = getItem(i);
-                Drawable d = r.loadIcon(getPackageManager());
-                d.setBounds(0, 0, s, s);
-                b.eraseColor(0);
-                d.draw(new Canvas(b));
-                t.setHeight(grid.getColumnWidth());
-                t.setText(r.nonLocalizedLabel);
-                return t;
-            }
-        };
+        m = new TreeMap<String, Intent>(String.CASE_INSENSITIVE_ORDER);
         for (ResolveInfo r : pm.queryIntentActivities(
-                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0))
-            if (!r.activityInfo.packageName.equals(getPackageName())) {   // esconde o proprio ML
-                r.nonLocalizedLabel = r.loadLabel(pm);
-                list.add(r);
-            }
-        list.sort(new ResolveInfo.DisplayNameComparator(pm));
-        grid.setAdapter(list);
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
+            ActivityInfo c = r.activityInfo;
+            if (c.packageName.equals(getPackageName())) continue;
+            String n = r.loadLabel(pm).toString();
+            while (m.containsKey(n)) n = n.concat(" ");
+            m.put(n, new Intent(Intent.ACTION_MAIN).setClassName(c.packageName, c.name)
+                    .addFlags(0x10000000));
+        }
+        ad.clear();
+        ad.addAll(m.keySet());
+        q.setText("");
     }
 
     @Override
     protected void onStop() {
         super.onStop();
-        grid.setAdapter(null);
+        if (!w && !isChangingConfigurations())
+            android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     public void onItemClick(AdapterView<?> a, View v, int i, long id) {
-        ActivityInfo c = ((ResolveInfo) a.getItemAtPosition(i)).activityInfo;
-        startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                .setClassName(c.packageName, c.name).addFlags(0x10200000));   // NEW_TASK | RESET_TASK_IF_NEEDED
+        startActivity(m.get(ad.getItem(i)));
     }
 
-    // launcher nao fecha com o botao voltar
-    @Override
-    public void onBackPressed() {
-    }
+    public void afterTextChanged(Editable e) { ad.getFilter().filter(e); }
+    public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
+    public void onTextChanged(CharSequence c, int a, int b, int d) { }
 }
 
 ##### FILE: pack.py
-# Gera o AndroidManifest.xml binario minimo (sem aapt2) e o zip com Zopfli.
 import struct, sys, zlib
 from zopfli.zlib import compress
 
 NS = 'http://schemas.android.com/apk/res/android'
-# atributos android: (id do recurso). A ordem dos ids importa.
-IDS = {'theme': 0x01010000, 'name': 0x01010003, 'exported': 0x01010010, 'launchMode': 0x0101001d,
+IDS = {'theme': 0x01010000, 'name': 0x01010003, 'launchMode': 0x0101001d,
        'targetSdkVersion': 0x01010270}
 
 def cat(n): return ('category', {'name': 'android.intent.category.' + n}, [])
 
 TREE = ('manifest', {'package': 'm.l'}, [
-    ('uses-sdk', {'targetSdkVersion': 34}, []),
-    ('uses-permission', {'name': 'android.permission.QUERY_ALL_PACKAGES'}, []),
-    ('application', {'theme': ('ref', 0x0103013d)}, [   # Theme.DeviceDefault.Wallpaper.NoTitleBar
-        ('activity', {'name': '.A', 'exported': True, 'launchMode': 2}, [  # 2 = singleTask
+    ('uses-sdk', {'targetSdkVersion': 29}, []),
+    ('application', {'theme': ('ref', 0x0103013d)}, [
+        ('activity', {'name': '.A', 'launchMode': 2}, [
             ('intent-filter', {}, [
                 ('action', {'name': 'android.intent.action.MAIN'}, []),
                 cat('HOME'), cat('DEFAULT'), cat('LAUNCHER')])])])])
@@ -139,8 +124,7 @@ def element(tag, attrs, kids):
     for k, v in sorted(attrs.items(), key=lambda a: IDS.get(a[0], NONE)):
         ns = s(NS) if k in IDS else NONE
         raw = NONE
-        if isinstance(v, bool): typ, val = 0x12, NONE if v else 0
-        elif isinstance(v, int): typ, val = 0x10, v
+        if isinstance(v, int): typ, val = 0x10, v
         elif isinstance(v, tuple): typ, val = 0x01, v[1]
         else: typ, val = 0x03, s(v); raw = val
         data += struct.pack('<IIIHBBI', ns, s(k), raw, 8, 0, typ, val)
@@ -153,7 +137,7 @@ def manifest():
     ns = struct.pack('<II', s('android'), s(NS))
     body = node(0x100, ns) + element(*TREE) + node(0x101, ns)
     pool, offs = b'', []
-    for x in strings:                      # pool UTF-8
+    for x in strings:
         b = x.encode()
         offs.append(len(pool))
         pool += bytes([len(x), len(b)]) + b + b'\0'
@@ -167,9 +151,10 @@ def manifest():
 def makezip(path, files):
     out, central = b'', b''
     for name, raw in files:
-        z = compress(raw, numiterations=100)[2:-4]  # tira o cabecalho zlib
+        z, t = compress(raw, numiterations=500)[2:-4], 8
+        if len(z) >= len(raw): z, t = raw, 0
         n = name.encode()
-        info = struct.pack('<HHHHHIIIHH', 20, 0, 8, 0, 0x21, zlib.crc32(raw), len(z), len(raw), len(n), 0)
+        info = struct.pack('<HHHHHIIIHH', 20, 0, t, 0, 0x21, zlib.crc32(raw), len(z), len(raw), len(n), 0)
         central += b'PK\1\2' + struct.pack('<H', 20) + info + struct.pack('<HHHII', 0, 0, 0, 0, len(out)) + n
         out += b'PK\3\4' + info + n + z
     end = b'PK\5\6' + struct.pack('<HHHHIIH', 0, 0, len(files), len(files), len(central), len(out), 0)
@@ -177,97 +162,6 @@ def makezip(path, files):
 
 makezip(sys.argv[2], [('AndroidManifest.xml', manifest()),
                       ('classes.dex', open(sys.argv[1], 'rb').read())])
-
-##### FILE: Sign.java
-import java.io.*;
-import java.nio.*;
-import java.nio.file.*;
-import java.security.*;
-import java.util.Arrays;
-
-// Assinatura APK v2 (ECDSA P-256) SEM o preenchimento de 4 KB do apksigner.
-// uso: java Sign.java entrada.apk saida.apk
-public class Sign {
-    public static void main(String[] a) throws Exception {
-        byte[] apk = Files.readAllBytes(Paths.get(a[0]));
-        int end = apk.length - 22;                          // EOCD (zip sem comentario)
-        int cd = le(apk).getInt(end + 16);                  // inicio do diretorio central
-
-        // chave nova a cada build + certificado X.509 minimo (sem extensoes)
-        KeyPairGenerator gen = KeyPairGenerator.getInstance("EC");
-        gen.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
-        KeyPair pair0 = gen.generateKeyPair();
-        PrivateKey key = pair0.getPrivate();
-        byte[] spki = pair0.getPublic().getEncoded();
-        byte[] ecdsa = {48, 10, 6, 8, 42, -122, 72, -50, 61, 4, 3, 2};   // ecdsa-with-SHA256
-        byte[] name = {48, 12, 49, 10, 48, 8, 6, 3, 85, 4, 3, 12, 1, 109};  // CN=m
-        byte[] tbs = der(0x30, new byte[] {2, 1, 1}, ecdsa, name,
-                der(0x30, der(0x17, "250101000000Z".getBytes("US-ASCII")),
-                          der(0x17, "491231235959Z".getBytes("US-ASCII"))), name, spki);
-        byte[] cert = der(0x30, tbs, ecdsa, der(0x03, new byte[1], sign(key, tbs)));
-        // confere se o certificado e valido antes de usar
-        java.security.cert.CertificateFactory.getInstance("X.509")
-                .generateCertificate(new ByteArrayInputStream(cert)).verify(pair0.getPublic());
-
-        // digest do conteudo, em blocos de 1 MB
-        ByteArrayOutputStream chunks = new ByteArrayOutputStream();
-        int count = 0;
-        for (byte[] part : new byte[][] {
-                Arrays.copyOfRange(apk, 0, cd),
-                Arrays.copyOfRange(apk, cd, end),
-                Arrays.copyOfRange(apk, end, apk.length) }) {
-            for (int p = 0; p < part.length; p += 1 << 20, count++) {
-                int n = Math.min(1 << 20, part.length - p);
-                MessageDigest md = MessageDigest.getInstance("SHA-256");
-                md.update((byte) 0xa5);
-                md.update(num(n));
-                md.update(part, p, n);
-                chunks.write(md.digest());
-            }
-        }
-        byte[] digest = MessageDigest.getInstance("SHA-256")
-                .digest(cat(new byte[] {0x5a}, num(count), chunks.toByteArray()));
-
-        byte[] alg = num(0x0201);                           // ECDSA + SHA-256
-        byte[] data = cat(lp(lp(cat(alg, lp(digest)))), lp(lp(cert)), lp(new byte[0]));
-        byte[] signer = cat(lp(data), lp(lp(cat(alg, lp(sign(key, data))))), lp(spki));
-        byte[] value = lp(lp(signer));
-
-        byte[] pair = cat(num64(4 + value.length), num(0x7109871a), value);
-        byte[] size = num64(pair.length + 24);
-        byte[] block = cat(size, pair, size, "APK Sig Block 42".getBytes("US-ASCII"));
-
-        byte[] eocd = Arrays.copyOfRange(apk, end, apk.length);
-        le(eocd).putInt(16, cd + block.length);
-        Files.write(Paths.get(a[1]), cat(Arrays.copyOfRange(apk, 0, cd), block,
-                Arrays.copyOfRange(apk, cd, end), eocd));
-    }
-
-    static byte[] sign(PrivateKey key, byte[] data) throws Exception {
-        Signature s = Signature.getInstance("SHA256withECDSA");
-        s.initSign(key);
-        s.update(data);
-        return s.sign();
-    }
-
-    static byte[] der(int tag, byte[]... parts) {
-        byte[] b = cat(parts);
-        byte[] len = b.length < 128 ? new byte[] {(byte) b.length}
-                : b.length < 256 ? new byte[] {(byte) 0x81, (byte) b.length}
-                : new byte[] {(byte) 0x82, (byte) (b.length >> 8), (byte) b.length};
-        return cat(new byte[] {(byte) tag}, len, b);
-    }
-
-    static ByteBuffer le(byte[] b) { return ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN); }
-    static byte[] num(int v) { byte[] b = new byte[4]; le(b).putInt(v); return b; }
-    static byte[] num64(long v) { byte[] b = new byte[8]; le(b).putLong(v); return b; }
-    static byte[] lp(byte[] b) { return cat(num(b.length), b); }
-    static byte[] cat(byte[]... parts) {
-        ByteArrayOutputStream o = new ByteArrayOutputStream();
-        for (byte[] p : parts) o.write(p, 0, p.length);
-        return o.toByteArray();
-    }
-}
 
 ##### FILE: build.sh
 #!/bin/sh
@@ -278,13 +172,18 @@ rm -rf out && mkdir -p out/cls out/dex
 
 javac --release 8 -g:none -nowarn -cp "$JAR" -d out/cls A.java
 (cd out/cls && jar cf ../cls.jar .)
-java -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 26 \
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 29 \
   --lib "$JAR" --pg-conf p.pro --output out/dex out/cls.jar || {
-  echo "::warning::R8 falhou; usando D8 (APK um pouco maior)"
-  "$BT/d8" --release --min-api 26 --lib "$JAR" --output out/dex out/cls.jar
+  echo "::warning::R8 falhou; usando D8"
+  "$BT/d8" --release --min-api 29 --lib "$JAR" --output out/dex out/cls.jar
 }
 
 python3 pack.py out/dex/classes.dex out/unsigned.apk
-java Sign.java out/unsigned.apk out/micro-launcher.apk
-"$BT/apksigner" verify --min-sdk-version 26 out/micro-launcher.apk
+
+keytool -genkeypair -keyalg EC -keysize 256 -sigalg SHA256withECDSA -dname CN=m \
+  -validity 36500 -alias k -keystore out/k.p12 -storetype PKCS12 -storepass 123456 -noprompt
+"$BT/apksigner" sign --ks out/k.p12 --ks-pass pass:123456 --ks-key-alias k \
+  --v1-signing-enabled true --v2-signing-enabled false --v3-signing-enabled false \
+  --min-sdk-version 29 --out out/micro-launcher.apk out/unsigned.apk
+"$BT/apksigner" verify --min-sdk-version 29 out/micro-launcher.apk
 echo "APK: $(wc -c < out/micro-launcher.apk) bytes"
