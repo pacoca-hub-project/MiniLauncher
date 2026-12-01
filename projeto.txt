@@ -1,256 +1,419 @@
-=== AndroidManifest.xml ===
-<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="b.r">
-<uses-permission android:name="android.permission.INTERNET"/>
-<application android:label="b" android:allowBackup="false" android:usesCleartextTraffic="true" android:vmSafeMode="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-<meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false"/>
-<meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true"/>
-<activity android:name=".M" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode|density">
-<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="http"/><data android:scheme="https"/></intent-filter>
-</activity>
-</application>
-</manifest>
-=== M.java ===
-package b.r;
-
-import android.app.*;
-import android.content.*;
-import android.os.*;
-import android.net.Uri;
-import android.view.KeyEvent;
-import android.webkit.*;
-import android.widget.*;
-import java.io.File;
-import java.util.*;
-import org.json.JSONObject;
-
-public class M extends Activity implements Runnable {
-  WebView w;
-  EditText bar;
-  SharedPreferences k; // o cofre: só o que foi marcado
-  final Handler h = new Handler();
-  final Set<String> seen = new HashSet<>(), pend = new HashSet<>();
-  boolean asking;
-
-  // apaga tudo, menos o cofre
-  void wipe(File d) {
-    File[] c = d.listFiles();
-    if (c != null) for (File x : c)
-      if (!x.getPath().contains("/shared_prefs/k.xml")) { wipe(x); x.delete(); }
-  }
-
-  protected void onCreate(Bundle s) {
-    wipe(getDataDir()); // antes de criar qualquer WebView
-    super.onCreate(s);
-    getWindow().setStatusBarColor(0xFF000000);
-    getWindow().setNavigationBarColor(0xFF000000);
-    k = getSharedPreferences("k", 0);
-
-    // restaura cookies; localStorage fica pendente até abrir o site
-    for (Map.Entry<String, ?> e : k.getAll().entrySet()) {
-      String[] a = e.getKey().split("\n", 3);
-      if (a[0].equals("C")) CookieManager.getInstance().setCookie(a[1], (String) e.getValue());
-      else pend.add(a[1]);
+##### FILE: settings.gradle.kts
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
     }
-
-    bar = new EditText(this);
-    bar.setSingleLine();
-    bar.setInputType(17); // texto + URI
-    bar.setImeOptions(2); // botão "Ir"
-    bar.setSelectAllOnFocus(true);
-    bar.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-      public boolean onEditorAction(TextView v, int id, KeyEvent e) {
-        if (e == null || e.getAction() == 0) go(bar.getText().toString().trim());
-        return true;
-      }
-    });
-    Button m = new Button(this);
-    m.setText("☑");
-    m.setOnClickListener(new android.view.View.OnClickListener() {
-      public void onClick(android.view.View v) { manage(); }
-    });
-
-    w = new WebView(this);
-    WebSettings t = w.getSettings();
-    t.setJavaScriptEnabled(true);
-    t.setDomStorageEnabled(true);
-    t.setCacheMode(WebSettings.LOAD_NO_CACHE);
-    t.setGeolocationEnabled(false);
-    t.setAllowFileAccess(false);
-    w.setWebViewClient(new WebViewClient() {
-      public void doUpdateVisitedHistory(WebView v, String u, boolean r) {
-        if (!bar.hasFocus()) bar.setText(u);
-      }
-      public void onPageFinished(WebView v, String u) { restore(u); }
-    });
-
-    LinearLayout top = new LinearLayout(this), l = new LinearLayout(this);
-    top.addView(bar, new LinearLayout.LayoutParams(0, -2, 1));
-    top.addView(m, new LinearLayout.LayoutParams((int) (52 * getResources().getDisplayMetrics().density), -2));
-    l.setOrientation(1);
-    l.addView(top);
-    l.addView(w, new LinearLayout.LayoutParams(-1, 0, 1));
-    setContentView(l);
-    String u = getIntent().getDataString();
-    w.loadUrl(u != null ? u : "https://www.google.com");
-  }
-
-  void go(String t) {
-    if (t.isEmpty()) return;
-    if (!t.matches("(?i)https?://.*"))
-      t = t.matches("\\S+\\.\\S{2,}|localhost(:\\d+)?(/.*)?") ? "https://" + t
-          : "https://www.google.com/search?q=" + Uri.encode(t);
-    w.loadUrl(t);
-    bar.clearFocus();
-    ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
-        .hideSoftInputFromWindow(bar.getWindowToken(), 0);
-  }
-
-  static String origin(String u) {
-    Uri x = Uri.parse(u);
-    return x.getScheme() + "://" + x.getEncodedAuthority();
-  }
-
-  // devolve o localStorage salvo e recarrega (uma vez por site)
-  void restore(String u) {
-    String o = origin(u);
-    if (!pend.remove(o)) return;
-    JSONObject j = new JSONObject();
-    for (Map.Entry<String, ?> e : k.getAll().entrySet()) {
-      String[] a = e.getKey().split("\n", 3);
-      if (a[0].equals("L") && a[1].equals(o))
-        try { j.put(a[2], e.getValue()); } catch (Exception x) {}
-    }
-    w.evaluateJavascript("if(location.origin===" + JSONObject.quote(o) + "){var d=" + j
-        + ";for(var i in d)localStorage.setItem(i,d[i]);location.reload()}", null);
-  }
-
-  static List<String> pairs(String url) {
-    String c = CookieManager.getInstance().getCookie(url);
-    return c == null ? new ArrayList<String>() : Arrays.asList(c.split("; "));
-  }
-
-  // roda a cada 2 s: pega também login feito sem recarregar a página
-  public void run() {
-    h.postDelayed(this, 2000);
-    final String u = w.getUrl();
-    if (u == null || !u.startsWith("http") || pend.contains(origin(u))) return;
-    w.evaluateJavascript("(function(){try{var o={},i,n;for(i=0;i<localStorage.length;i++){"
-        + "n=localStorage.key(i);o[n]=localStorage.getItem(n)}return o}catch(e){return{}}})()",
-        new ValueCallback<String>() {
-          public void onReceiveValue(String r) {
-            if (u.equals(w.getUrl())) scan(u, r);
-          }
-        });
-  }
-
-  void scan(String u, String json) {
-    Map<String, String> now = new LinkedHashMap<>();
-    Uri x = Uri.parse(u);
-    String sc = x.getScheme(), host = x.getHost();
-    for (String p : pairs(u)) {
-      int q = p.indexOf('=');
-      if (q < 1) continue;
-      String n = p.substring(0, q), d = host;
-      // se o domínio pai também enxerga o cookie, ele vale para os subdomínios
-      if (!n.startsWith("__Host-"))
-        for (String s = host; s.indexOf('.') != s.lastIndexOf('.'); ) {
-          s = s.substring(s.indexOf('.') + 1);
-          if (pairs(sc + "://" + s).contains(p)) d = s;
-        }
-      now.put("C\n" + sc + "://" + d + "\n" + n, p + "; Path=/"
-          + (sc.equals("https") ? "; Secure" : "") + (d.equals(host) ? "" : "; Domain=" + d));
-    }
-    try {
-      JSONObject j = new JSONObject(json);
-      for (Iterator<String> i = j.keys(); i.hasNext(); ) {
-        String n = i.next();
-        now.put("L\n" + origin(u) + "\n" + n, j.getString(n));
-      }
-    } catch (Exception e) {}
-
-    // nada é gravado aqui: item novo ou valor alterado só entra pelo popup
-    List<String> novos = new ArrayList<>();
-    for (Map.Entry<String, String> e : now.entrySet())
-      if (!seen.contains(e.getKey()) && !e.getValue().equals(k.getString(e.getKey(), null)))
-        novos.add(e.getKey());
-    if (!novos.isEmpty() && !asking) ask(host, novos, now);
-  }
-
-  static String label(String key) {
-    String[] a = key.split("\n", 3);
-    return (a[0].equals("C") ? "Cookie: " : "Dado local: ") + a[2] + "\n" + Uri.parse(a[1]).getHost();
-  }
-
-  // popup com as checkboxes nativas
-  void dialog(String title, final List<String> keys, final boolean[] on, String ok, String no,
-      DialogInterface.OnClickListener save, final Runnable end) {
-    CharSequence[] names = new CharSequence[keys.size()];
-    for (int i = 0; i < names.length; i++) names[i] = label(keys.get(i));
-    asking = true;
-    new AlertDialog.Builder(this).setTitle(title)
-        .setMultiChoiceItems(names, on, new DialogInterface.OnMultiChoiceClickListener() {
-          public void onClick(DialogInterface d, int i, boolean c) { on[i] = c; }
-        })
-        .setPositiveButton(ok, save).setNegativeButton(no, null)
-        .setOnDismissListener(new DialogInterface.OnDismissListener() {
-          public void onDismiss(DialogInterface d) {
-            asking = false;
-            if (end != null) end.run();
-          }
-        }).show();
-  }
-
-  void ask(String host, final List<String> keys, final Map<String, String> val) {
-    final boolean[] on = new boolean[keys.size()]; // tudo desmarcado
-    // quem não for salvo (inclusive ao fechar o popup) não é perguntado de novo nesta sessão
-    final Set<String> saved = new HashSet<>();
-    dialog("Salvar de " + host + "?", keys, on, "Salvar marcados", "Nada",
-        new DialogInterface.OnClickListener() {
-          public void onClick(DialogInterface d, int b) {
-            SharedPreferences.Editor ed = k.edit();
-            for (int i = 0; i < on.length; i++)
-              if (on[i]) { ed.putString(keys.get(i), val.get(keys.get(i))); saved.add(keys.get(i)); }
-            ed.commit();
-          }
-        }, new Runnable() {
-          public void run() {
-            for (String key : keys) if (!saved.contains(key)) seen.add(key);
-          }
-        });
-  }
-
-  // botão ☑: desmarque para esquecer
-  void manage() {
-    final List<String> keys = new ArrayList<>(new TreeSet<>(k.getAll().keySet()));
-    if (keys.isEmpty()) { Toast.makeText(this, "Nada salvo", 0).show(); return; }
-    final boolean[] on = new boolean[keys.size()];
-    Arrays.fill(on, true);
-    dialog("Salvos", keys, on, "Aplicar", "Cancelar", new DialogInterface.OnClickListener() {
-      public void onClick(DialogInterface d, int b) {
-        SharedPreferences.Editor ed = k.edit();
-        for (int i = 0; i < on.length; i++) if (!on[i]) ed.remove(keys.get(i));
-        ed.commit();
-      }
-    }, null);
-  }
-
-  protected void onResume() { super.onResume(); h.postDelayed(this, 2000); }
-  protected void onPause() { h.removeCallbacks(this); super.onPause(); }
-
-  protected void onNewIntent(Intent i) {
-    if (i.getDataString() != null) w.loadUrl(i.getDataString());
-  }
-
-  public void onBackPressed() {
-    if (w.canGoBack()) w.goBack(); else super.onBackPressed();
-  }
-
-  // ao fechar: limpa tudo (menos o cofre) e mata o processo
-  protected void onDestroy() {
-    super.onDestroy();
-    wipe(getDataDir());
-    android.os.Process.killProcess(android.os.Process.myPid());
-  }
 }
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "TecladoLeve"
+include(":app")
+##### FILE: build.gradle.kts
+plugins {
+    id("com.android.application") version "8.5.2" apply false
+    id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+}
+##### FILE: gradle.properties
+org.gradle.jvmargs=-Xmx2g
+android.nonTransitiveRClass=true
+##### FILE: app/build.gradle.kts
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.leve.teclado"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.leve.teclado"
+        minSdk = 24
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+}
+##### FILE: app/proguard-rules.pro
+-keepattributes JavascriptInterface
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.leve.teclado.** { *; }
+-dontwarn **
+##### FILE: app/src/main/AndroidManifest.xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:allowBackup="false"
+        android:label="Teclado Leve"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".TecladoService"
+            android:exported="true"
+            android:label="Teclado Leve"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
+    </application>
+</manifest>
+##### FILE: app/src/main/res/xml/method.xml
+<?xml version="1.0" encoding="utf-8"?>
+<input-method xmlns:android="http://schemas.android.com/apk/res/android" />
+##### FILE: app/src/main/java/com/leve/teclado/MainActivity.kt
+package com.leve.teclado
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+
+class MainActivity : Activity() {
+    private lateinit var st: TextView
+    private lateinit var imm: InputMethodManager
+    private var pediuAtivar = false
+    private var pediuPadrao = false
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        imm = getSystemService(InputMethodManager::class.java)
+
+        val l = LinearLayout(this)
+        l.orientation = LinearLayout.VERTICAL
+        l.setBackgroundColor(Color.BLACK)
+        l.setPadding(48, 96, 48, 48)
+
+        st = TextView(this)
+        st.setTextColor(Color.WHITE)
+        st.textSize = 18f
+
+        val b1 = Button(this)
+        b1.text = "1. Ativar teclado"
+        b1.setOnClickListener { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+
+        val b2 = Button(this)
+        b2.text = "2. Definir como padrão"
+        b2.setOnClickListener { imm.showInputMethodPicker() }
+
+        val ed = EditText(this)
+        ed.hint = "Teste aqui"
+        ed.setTextColor(Color.WHITE)
+        ed.setHintTextColor(Color.GRAY)
+
+        l.addView(st)
+        l.addView(b1)
+        l.addView(b2)
+        l.addView(ed)
+        setContentView(l)
+    }
+
+    private fun ativo(): Boolean =
+        imm.enabledInputMethodList.any { it.packageName == packageName }
+
+    private fun padrao(): Boolean =
+        (Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) ?: "")
+            .startsWith(packageName + "/")
+
+    override fun onResume() {
+        super.onResume()
+        val a = ativo()
+        val p = padrao()
+        val sa = if (a) "sim" else "não"
+        val sp = if (p) "sim" else "não"
+        st.text = "Ativado: " + sa + "\nTeclado padrão: " + sp + "\n"
+        if (!a && !pediuAtivar) {
+            pediuAtivar = true
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        } else if (a && !p && !pediuPadrao) {
+            pediuPadrao = true
+            st.postDelayed({ imm.showInputMethodPicker() }, 400)
+        }
+    }
+}
+##### FILE: app/src/main/java/com/leve/teclado/TecladoService.kt
+package com.leve.teclado
+
+import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.graphics.Color
+import android.inputmethodservice.InputMethodService
+import android.os.SystemClock
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import org.json.JSONObject
+
+class TecladoService : InputMethodService() {
+    private var web: WebView? = null
+    private lateinit var cm: ClipboardManager
+
+    private val ouvinte = ClipboardManager.OnPrimaryClipChangedListener {
+        val t = cm.primaryClip?.getItemAt(0)?.coerceToText(this@TecladoService)?.toString()
+        if (!t.isNullOrEmpty()) {
+            web?.evaluateJavascript("H(" + JSONObject.quote(t) + ")", null)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        cm = getSystemService(ClipboardManager::class.java)
+        cm.addPrimaryClipChangedListener(ouvinte)
+    }
+
+    override fun onDestroy() {
+        cm.removePrimaryClipChangedListener(ouvinte)
+        web?.destroy()
+        web = null
+        super.onDestroy()
+    }
+
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
+    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+    override fun onCreateInputView(): View {
+        val w = WebView(this)
+        w.settings.javaScriptEnabled = true
+        w.settings.domStorageEnabled = true
+        w.setBackgroundColor(Color.BLACK)
+        w.overScrollMode = View.OVER_SCROLL_NEVER
+        w.isVerticalScrollBarEnabled = false
+        w.isLongClickable = false
+        w.setOnLongClickListener { true }
+        w.addJavascriptInterface(Ponte(), "K")
+        val d = resources.displayMetrics.density
+        w.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (280 * d).toInt())
+        w.loadUrl("file:///android_asset/teclado.html")
+        web = w
+        return w
+    }
+
+    private fun m(f: () -> Unit) {
+        web?.post { f() }
+    }
+
+    inner class Ponte {
+        @JavascriptInterface
+        fun h() {
+            m { web?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+        }
+
+        @JavascriptInterface
+        fun t(s: String) {
+            m { currentInputConnection?.commitText(s, 1) }
+        }
+
+        @JavascriptInterface
+        fun d() {
+            m { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }
+        }
+
+        @JavascriptInterface
+        fun e() {
+            m {
+                val o = currentInputEditorInfo
+                val a = o?.imeOptions ?: 0
+                val ac = a and EditorInfo.IME_MASK_ACTION
+                if (o != null &&
+                    (a and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0 &&
+                    ac != EditorInfo.IME_ACTION_NONE &&
+                    ac != EditorInfo.IME_ACTION_UNSPECIFIED
+                ) {
+                    currentInputConnection?.performEditorAction(ac)
+                } else {
+                    sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun k(c: Int, s: Boolean) {
+            m {
+                val ic = currentInputConnection
+                if (ic != null) {
+                    val t = SystemClock.uptimeMillis()
+                    val mt = if (s) KeyEvent.META_SHIFT_ON else 0
+                    if (s) ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, 0, mt))
+                    ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, c, 0, mt))
+                    ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, c, 0, mt))
+                    if (s) ic.sendKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0))
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun c(n: Int) {
+            m {
+                val ic = currentInputConnection
+                if (ic != null) {
+                    if (n == 0) {
+                        ic.performContextMenuAction(android.R.id.selectAll)
+                    } else if (n == 1 || n == 2) {
+                        val s = ic.getSelectedText(0)
+                        if (!s.isNullOrEmpty()) {
+                            cm.setPrimaryClip(ClipData.newPlainText("", s))
+                            if (n == 1) ic.commitText("", 1)
+                        }
+                    } else if (n == 3) {
+                        val t = cm.primaryClip?.getItemAt(0)?.coerceToText(this@TecladoService)
+                        if (t != null) ic.commitText(t, 1)
+                    }
+                }
+            }
+        }
+    }
+}
+##### FILE: app/src/main/assets/teclado.html
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+html,body{height:100%;background:#000;color:#eee;font:20px sans-serif;overflow:hidden}
+#kb{height:100%;display:flex;flex-direction:column;gap:5px;padding:4px}
+.r{flex:1;display:flex;gap:5px;min-height:0}
+.k{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;background:#181818;border-radius:8px;overflow:hidden;white-space:nowrap;touch-action:none}
+.k:active{background:#3a3a3a}
+.k.f{background:#0d0d0d;color:#aaa}
+.k.on,.k.e{background:#2a6df4;color:#fff}
+#pop{position:fixed;left:0;right:0;top:0;height:24%;background:#222;display:none;gap:5px;padding:4px;z-index:9}
+#cl{flex:4;overflow-y:auto;touch-action:pan-y;display:flex;flex-direction:column;gap:5px}
+.i{display:flex;gap:5px;min-height:46px;flex-shrink:0}
+.i .t{flex:1;min-width:0;background:#181818;border-radius:8px;padding:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.i .x{width:52px;background:#0d0d0d;color:#aaa;display:flex;align-items:center;justify-content:center;border-radius:8px}
+</style></head>
+<body><div id="kb"></div><div id="pop"></div>
+<script>
+window.K=window.K||new Proxy({},{get:function(){return function(){}}});
+var m='abc',sh=0,sel=false,lim=30,hs=[],pend=null,T,I;
+var kb=document.getElementById('kb'),pop=document.getElementById('pop');
+try{hs=JSON.parse(localStorage.h||'[]')}catch(e){}
+function sv(){try{localStorage.h=JSON.stringify(hs)}catch(e){}}
+var V={a:'áàâãä',e:'éêèë',i:'íìîï',o:'óôõòö',u:'úùüû',n:'ñ'};
+function up(s){return sh?s.toUpperCase():s}
+function ltr(s,p){return Array.from(s).map(function(c){var u=p?c:up(c);return [u,'t:'+u,1,'',0,p?'':up(V[c]||'')]})}
+function bot(l){return [[l,'m:'+(l=='123'?'sym':'abc'),1.4,'f'],['✎','m:ed',1,m=='ed'?'on':'f'],['📋','m:cb',1,m=='cb'?'on':'f'],[',','t:,',.9],['espaço','t: ',4],['.','t:.',.9],['⏎','ent',1.4,'e']]}
+function mk(k){var d=document.createElement('div');d.className='k '+(k[3]||'');d.textContent=k[0];d.style.flex=k[2]||1;d.dataset.a=k[1];if(k[4])d.dataset.r=1;if(k[5])d.dataset.v=k[5];return d}
+function dv(c,t){var d=document.createElement('div');d.className=c;d.textContent=t;return d}
+function R(){
+ var rows;
+ kb.innerHTML='';
+ if(m=='abc')rows=[ltr('qwertyuiop'),ltr('asdfghjklç'),[[sh==2?'⇪':'⇧','sh',1.5,sh?'on':'f']].concat(ltr('zxcvbnm'),[['⌫','del',1.5,'f',1]]),bot('123')];
+ else if(m=='sym')rows=[ltr('1234567890',1),ltr('@#$_&-+()/',1),ltr('*"\':;!?%=',1).concat([['⌫','del',1.5,'f',1]]),ltr('~|^{}[]<>\\€',1),bot('ABC')];
+ else if(m=='ed')rows=[[['Tudo','c:0'],['Home','k:122',1,'f',1],['↑','k:19',1,'',1],['End','k:123',1,'f',1],['⌫','del',1,'f',1]],[['←','k:21',1,'',1],['Selecionar','sel',2,sel?'on':''],['→','k:22',1,'',1],['Copiar','c:2']],[['Cortar','c:1'],['Colar','c:3'],['↓','k:20',1,'',1]],bot('ABC')];
+ else{
+  var top=document.createElement('div');top.className='r';top.style.flex='.7';
+  [['ABC','m:abc',1.2,'f'],['espaço','t: ',3],['⌫','del',1.2,'f',1],['⏎','ent',1.2,'e']].forEach(function(k){top.appendChild(mk(k))});
+  kb.appendChild(top);
+  var cl=document.createElement('div');cl.id='cl';
+  hs.slice(0,lim).forEach(function(t,i){
+   var r=document.createElement('div');r.className='i';
+   var a=dv('t',t.slice(0,150).replace(/\s+/g,' ')||'␣');a.dataset.i=i;
+   var b=dv('x','✕');b.dataset.i=i;
+   r.appendChild(a);r.appendChild(b);cl.appendChild(r)});
+  if(hs.length>lim){var r=document.createElement('div');r.className='i';r.appendChild(dv('t mo','▾ mais ('+(hs.length-lim)+')'));cl.appendChild(r)}
+  if(hs.length){var r2=document.createElement('div');r2.className='i';r2.appendChild(dv('t cl','Limpar tudo'));cl.appendChild(r2)}
+  else cl.appendChild(dv('i','Nada copiado ainda'));
+  kb.appendChild(cl);return}
+ rows.forEach(function(r){var d=document.createElement('div');d.className='r';r.forEach(function(k){d.appendChild(mk(k))});kb.appendChild(d)});
+}
+function H(t){hs=hs.filter(function(x){return x!=t});hs.unshift(t);sv();if(m=='cb')R()}
+function go(a){
+ var x=a.split(':'),c=x[0],v=x.slice(1).join(':');
+ if(c=='t'){K.t(v);if(sh==1){sh=0;R()}}
+ else if(c=='del')K.d();
+ else if(c=='ent')K.e();
+ else if(c=='sh'){sh=sh==0?1:sh==1?2:0;R()}
+ else if(c=='m'){m=v;R()}
+ else if(c=='k')K.k(+v,sel);
+ else if(c=='sel'){sel=!sel;R()}
+ else if(c=='c'){K.c(+v);if(v==1||v==2){sel=false;R()}}
+}
+function sp(v){pop.innerHTML='';Array.from(v).forEach(function(c){pop.appendChild(mk([c,'t:'+c,1]))});pop.style.display='flex'}
+function hp(){pop.style.display='none'}
+document.addEventListener('pointerdown',function(e){
+ var el=e.target.closest&&e.target.closest('.k');if(!el)return;
+ var inp=!!el.closest('#pop');
+ clearTimeout(T);clearInterval(I);
+ if(pend){if(!pend.ld)go(pend.a);pend=null}
+ if(!inp)hp();
+ K.h();
+ var a=el.dataset.a,v=el.dataset.v;
+ if(v){pend={a:a,ld:0,id:e.pointerId};T=setTimeout(function(){if(pend){pend.ld=1;sp(v)}},350)}
+ else{
+  go(a);
+  if(inp)hp();
+  else if(el.dataset.r)T=setTimeout(function(){I=setInterval(function(){go(a)},55)},380);
+ }
+});
+function fim(e){
+ clearTimeout(T);clearInterval(I);
+ if(pend&&pend.id==e.pointerId){if(!pend.ld)go(pend.a);pend=null}
+}
+document.addEventListener('pointerup',fim);
+document.addEventListener('pointercancel',fim);
+document.addEventListener('contextmenu',function(e){e.preventDefault()});
+kb.addEventListener('click',function(e){
+ var t=e.target,c=t.classList;
+ if(c.contains('x')){hs.splice(+t.dataset.i,1);sv();R()}
+ else if(c.contains('mo')){lim+=30;R()}
+ else if(c.contains('cl')){hs=[];sv();R()}
+ else if(c.contains('t')&&t.dataset.i!=null){K.h();K.t(hs[+t.dataset.i])}
+});
+R();
+</script></body></html>
