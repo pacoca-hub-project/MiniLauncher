@@ -67,7 +67,7 @@ public class A extends Activity implements AdapterView.OnItemClickListener, Text
 }
 
 ##### FILE: AndroidManifest.xml
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="m.l"><uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/><queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries><application android:label="L"><activity android:name=".A" android:exported="true" android:launchMode="singleTask"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter></activity></application></manifest>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="m.l"><uses-sdk android:minSdkVersion="29" android:targetSdkVersion="29"/><application android:label="L"><activity android:name=".A" android:exported="true" android:launchMode="singleTask"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter></activity></application></manifest>
 
 ##### FILE: build.sh
 set -e
@@ -78,8 +78,8 @@ rm -rf out
 mkdir -p out/c
 javac --release 8 -cp $J -d out/c A.java
 $B/d8 --release --min-api 29 --lib $J --output out $(find out/c -name '*.class')
-$B/aapt2 link -I $J --manifest AndroidManifest.xml --min-sdk-version 29 --target-sdk-version 34 -o out/a.apk
+$B/aapt2 link -I $J --manifest AndroidManifest.xml --min-sdk-version 29 --target-sdk-version 29 -o out/a.apk
 (cd out && zip -q a.apk classes.dex)
 $B/zipalign -f 4 out/a.apk out/z.apk
-keytool -genkeypair -keystore out/k.jks -storepass pass123 -keypass pass123 -alias k -dname CN=a -keyalg RSA -keysize 2048 -validity 10000
-$B/apksigner sign --ks out/k.jks --ks-pass pass:pass123 --v1-signing-enabled false --out out/micro-launcher.apk out/z.apk
+keytool -genkeypair -keystore out/k.jks -storepass pass123 -keypass pass123 -alias k -dname CN=a -keyalg EC -keysize 256 -validity 10000
+$B/apksigner sign --ks out/k.jks --ks-pass pass:pass123 --v1-signing-enabled true --v2-signing-enabled false --v3-signing-enabled false --out out/micro-launcher.apk out/z.apk
