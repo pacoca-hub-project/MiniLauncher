@@ -1,4 +1,4 @@
-PROJETO: MiniLauncher v2 (1 Activity, 1 arquivo Kotlin, zero XML de layout, zero libs)
+PROJETO: MiniLauncher v3 (1 Activity, 1 arquivo Kotlin, zero XML, zero libs, gaveta instantanea)
 Suba SOMENTE 2 arquivos no GitHub:
   1) projeto.txt  (na raiz)
   2) .github/workflows/build.yml
@@ -36,7 +36,7 @@ android {
 
     defaultConfig {
         applicationId 'm.l'
-        minSdk 24
+        minSdk 26
         targetSdk 34
         versionCode 1
         versionName '1'
@@ -120,126 +120,174 @@ import android.widget.TextView
 import java.util.Collections
 
 class A : Activity() {
-    private val l = ArrayList<ResolveInfo>()
-    private var o = false
-    private var t = 0
-    private lateinit var g: GridView
-    private lateinit var x: TextView
-    private lateinit var u: TextView
-    private lateinit var p: SharedPreferences
-    private lateinit var a: BaseAdapter
+    private var apps = ArrayList<ResolveInfo>()
+    private var names = ArrayList<String>()
+    private val pinned = ArrayList<Int>()
+    private var drawer = false
+    private var busy = false
+    private var seq = 0
+    private var bar = 0
+    private lateinit var grid: GridView
+    private lateinit var close: TextView
+    private lateinit var open: TextView
+    private lateinit var prefs: SharedPreferences
+    private lateinit var adapter: BaseAdapter
 
-    override fun onCreate(b: Bundle?) {
-        super.onCreate(b)
+    private fun at(i: Int) = if (drawer) i else pinned[i]
+
+    private fun key(r: ResolveInfo) = r.activityInfo.packageName + "/" + r.activityInfo.name
+
+    override fun onCreate(st: Bundle?) {
+        super.onCreate(st)
         window.setWindowAnimations(0)
-        p = getSharedPreferences("p", 0)
+        prefs = getSharedPreferences("p", 0)
         val dm = resources.displayMetrics
-        t = (56 * dm.density).toInt()
-        val s = (44 * dm.density).toInt()
-        val w = dm.widthPixels / 4
+        bar = (56 * dm.density).toInt()
+        val icon = (44 * dm.density).toInt()
+        val side = dm.widthPixels / 4
 
-        a = object : BaseAdapter() {
-            override fun getCount() = l.size
-            override fun getItem(i: Int): Any = l[i]
+        adapter = object : BaseAdapter() {
+            override fun getCount() = if (drawer) apps.size else pinned.size
+            override fun getItem(i: Int): Any = i
             override fun getItemId(i: Int) = i.toLong()
             override fun getView(i: Int, v: View?, c: ViewGroup?): View {
                 val e = (v as? TextView) ?: TextView(this@A).apply {
-                    layoutParams = AbsListView.LayoutParams(w, w)
+                    layoutParams = AbsListView.LayoutParams(side, side)
                     gravity = Gravity.CENTER
                     textSize = 10f
                     setSingleLine()
                     setTextColor(Color.WHITE)
                     setShadowLayer(2f, 1f, 1f, Color.BLACK)
                 }
-                val r = l[i]
-                val d = r.loadIcon(packageManager)
-                d.setBounds(0, 0, s, s)
+                val j = at(i)
+                val d = apps[j].loadIcon(packageManager)
+                d.setBounds(0, 0, icon, icon)
                 e.setCompoundDrawables(null, d, null, null)
-                e.text = r.loadLabel(packageManager)
+                e.text = names[j]
                 return e
             }
         }
 
-        g = GridView(this)
-        g.numColumns = 4
-        g.setSelector(ColorDrawable(0))
-        g.adapter = a
+        grid = GridView(this)
+        grid.numColumns = 4
+        grid.setSelector(ColorDrawable(0))
+        grid.setScrollingCacheEnabled(false)
+        grid.adapter = adapter
 
-        g.setOnItemClickListener { _, _, i, _ ->
-            val c = l[i].activityInfo
+        grid.setOnItemClickListener { _, _, i, _ ->
+            val c = apps[at(i)].activityInfo
             startActivity(Intent().setClassName(c.packageName, c.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             overridePendingTransition(0, 0)
         }
 
-        g.setOnItemLongClickListener { _, v, i, _ ->
-            val k = k(l[i])
-            if (o) {
+        grid.setOnItemLongClickListener { _, v, i, _ ->
+            val k = key(apps[at(i)])
+            if (drawer) {
                 val q = PopupMenu(this, v)
                 q.menu.add("Adicionar à tela inicial")
                 q.setOnMenuItemClickListener {
-                    p.edit().putBoolean(k, true).apply()
+                    prefs.edit().putBoolean(k, true).apply()
+                    pin()
                     true
                 }
                 q.show()
             } else {
-                p.edit().remove(k).apply()
-                l.removeAt(i)
-                a.notifyDataSetChanged()
+                prefs.edit().remove(k).apply()
+                pinned.removeAt(i)
+                adapter.notifyDataSetChanged()
             }
             true
         }
 
-        u = n("▲", -1, Gravity.BOTTOM)
-        x = n("✕", t, Gravity.TOP or Gravity.START)
-        u.setOnClickListener { m(true) }
-        x.setOnClickListener { m(false) }
+        open = btn("▲", -1, Gravity.BOTTOM)
+        close = btn("✕", bar, Gravity.TOP or Gravity.START)
+        open.setOnClickListener { show(true) }
+        close.setOnClickListener { show(false) }
 
-        val fl = FrameLayout(this)
-        fl.addView(g)
-        fl.addView(u)
-        fl.addView(x)
-        setContentView(fl)
+        val root = FrameLayout(this)
+        root.addView(grid)
+        root.addView(open)
+        root.addView(close)
+        setContentView(root)
     }
 
-    private fun n(s: String, w: Int, gr: Int): TextView {
+    private fun btn(s: String, w: Int, gr: Int): TextView {
         val v = TextView(this)
         v.text = s
         v.textSize = 24f
         v.gravity = Gravity.CENTER
         v.setTextColor(Color.WHITE)
         v.setBackgroundColor(0x88000000.toInt())
-        v.layoutParams = FrameLayout.LayoutParams(w, t, gr)
+        v.layoutParams = FrameLayout.LayoutParams(w, bar, gr)
         return v
     }
 
-    private fun k(r: ResolveInfo) = r.activityInfo.packageName + "/" + r.activityInfo.name
+    // troca de tela: so visibilidade + notify (instantaneo)
+    private fun show(d: Boolean) {
+        drawer = d
+        close.visibility = if (d) 0 else 8
+        open.visibility = if (d) 8 else 0
+        grid.setPadding(0, if (d) bar else 0, 0, if (d) 0 else bar)
+        grid.setBackgroundColor(if (d) 0xCC000000.toInt() else 0)
+        adapter.notifyDataSetChanged()
+        grid.setSelection(0)
+    }
 
-    private fun m(d: Boolean) {
-        o = d
-        x.visibility = if (d) 0 else 8
-        u.visibility = if (d) 8 else 0
-        g.setPadding(0, if (d) t else 0, 0, if (d) 0 else t)
-        g.setBackgroundColor(if (d) 0xCC000000.toInt() else 0)
-        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val q = ArrayList(packageManager.queryIntentActivities(i, 0))
-        Collections.sort(q, ResolveInfo.DisplayNameComparator(packageManager))
-        l.clear()
-        for (r in q) if (r.activityInfo.packageName != packageName && (d || p.contains(k(r)))) l.add(r)
-        a.notifyDataSetChanged()
-        g.setSelection(0)
+    private fun pin() {
+        pinned.clear()
+        for (i in 0 until apps.size) if (prefs.contains(key(apps[i]))) pinned.add(i)
+        adapter.notifyDataSetChanged()
+    }
+
+    // lista de apps: 1x em background, so recarrega se algum pacote mudou
+    private fun load() {
+        if (busy) return
+        busy = true
+        Thread {
+            android.os.Process.setThreadPriority(10)
+            val pm = packageManager
+            val q = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            val n = q.size
+            val lab = ArrayList<String>(n)
+            val raw = ArrayList<String>(n)
+            for (i in 0 until n) {
+                val s = q[i].loadLabel(pm).toString()
+                lab.add(s)
+                raw.add(s.lowercase() + "\u0000" + i)
+            }
+            Collections.sort(raw)
+            val a2 = ArrayList<ResolveInfo>(n)
+            val n2 = ArrayList<String>(n)
+            for (e in raw) {
+                val i = e.substring(e.lastIndexOf('\u0000') + 1).toInt()
+                if (q[i].activityInfo.packageName != packageName) {
+                    a2.add(q[i])
+                    n2.add(lab[i])
+                }
+            }
+            runOnUiThread {
+                apps = a2
+                names = n2
+                busy = false
+                pin()
+            }
+        }.start()
     }
 
     override fun onResume() {
         super.onResume()
-        m(false)
+        val c = packageManager.getChangedPackages(seq)
+        if (c != null) seq = c.sequenceNumber
+        if (c != null || apps.isEmpty()) load()
+        show(false)
     }
 
     override fun onNewIntent(i: Intent?) {
         super.onNewIntent(i)
-        m(false)
+        show(false)
     }
 
     override fun onBackPressed() {
-        if (o) m(false) else super.onBackPressed()
+        if (drawer) show(false) else super.onBackPressed()
     }
 }
