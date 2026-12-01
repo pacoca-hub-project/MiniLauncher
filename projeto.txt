@@ -110,14 +110,14 @@ from zopfli.zlib import compress
 NS = 'http://schemas.android.com/apk/res/android'
 # atributos android: (id do recurso). A ordem dos ids importa.
 IDS = {'theme': 0x01010000, 'name': 0x01010003, 'exported': 0x01010010, 'launchMode': 0x0101001d,
-       'targetSdkVersion': 0x01010270, 'hardwareAccelerated': 0x010102d3}
+       'targetSdkVersion': 0x01010270}
 
 def cat(n): return ('category', {'name': 'android.intent.category.' + n}, [])
 
 TREE = ('manifest', {'package': 'm.l'}, [
     ('uses-sdk', {'targetSdkVersion': 34}, []),
     ('uses-permission', {'name': 'android.permission.QUERY_ALL_PACKAGES'}, []),
-    ('application', {'theme': ('ref', 0x0103013d), 'hardwareAccelerated': False}, [   # Theme.DeviceDefault.Wallpaper.NoTitleBar; sem GPU = menos RAM
+    ('application', {'theme': ('ref', 0x0103013d)}, [   # Theme.DeviceDefault.Wallpaper.NoTitleBar
         ('activity', {'name': '.A', 'exported': True, 'launchMode': 2}, [  # 2 = singleTask
             ('intent-filter', {}, [
                 ('action', {'name': 'android.intent.action.MAIN'}, []),
