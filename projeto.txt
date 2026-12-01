@@ -1,85 +1,115 @@
-##### FILE: A.java
-package m.l;
+=== AndroidManifest.xml ===
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="b.r">
+<uses-permission android:name="android.permission.INTERNET"/>
+<application android:label="b" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+<activity android:name=".M" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode|density">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="http"/><data android:scheme="https"/></intent-filter>
+</activity>
+</application>
+</manifest>
+=== M.java ===
+package b.r;
 
 import android.app.Activity;
-import android.app.role.RoleManager;
-import android.content.*;
-import android.content.pm.*;
+import android.content.Intent;
 import android.os.Bundle;
-import android.text.*;
-import android.view.View;
-import android.widget.*;
-import java.util.TreeMap;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.LinearLayout;
+import org.json.JSONObject;
 
-public class A extends Activity implements AdapterView.OnItemClickListener, TextWatcher {
-    EditText q;
-    ArrayAdapter<String> ad;
-    TreeMap<String, String> m;
-    boolean w;
+public class M extends Activity implements Runnable {
+  WebView bar, w;
+  String cur = "", p;
 
-    protected void onCreate(Bundle b) {
-        super.onCreate(b);
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(1);
-        q = new EditText(this);
-        q.setSingleLine();
-        q.addTextChangedListener(this);
-        ListView g = new ListView(this);
-        g.setAdapter(ad = new ArrayAdapter<>(this, 17367043));
-        g.setOnItemClickListener(this);
-        l.addView(q);
-        l.addView(g, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(l);
-        RoleManager r = getSystemService(RoleManager.class);
-        if (w = !r.isRoleHeld(RoleManager.ROLE_HOME))
-            startActivityForResult(r.createRequestRoleIntent(RoleManager.ROLE_HOME), 0);
-    }
+  protected void onCreate(Bundle s) {
+    super.onCreate(s);
+    getWindow().setStatusBarColor(0xFF000000);
+    getWindow().setNavigationBarColor(0xFF000000);
+    float d = getResources().getDisplayMetrics().density;
 
-    protected void onActivityResult(int a, int b, Intent d) { w = false; }
+    bar = new WebView(this);
+    bar.setBackgroundColor(0xFF000000);
+    bar.getSettings().setJavaScriptEnabled(true);
+    bar.addJavascriptInterface(this, "B"); // so a barra local tem a ponte
+    bar.loadUrl("file:///android_asset/index.html");
 
-    protected void onStart() {
-        super.onStart();
-        PackageManager pm = getPackageManager();
-        m = new TreeMap<>();
-        for (ResolveInfo r : pm.queryIntentActivities(
-                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
-            String n = r.loadLabel(pm).toString();
-            while (m.containsKey(n)) n += " ";
-            m.put(n, r.activityInfo.packageName);
-        }
-        ad.clear();
-        ad.addAll(m.keySet());
-        q.setText("");
-    }
+    w = new WebView(this);
+    WebSettings t = w.getSettings();
+    t.setJavaScriptEnabled(true);
+    t.setDomStorageEnabled(true);
+    w.setWebViewClient(new WebViewClient() {
+      public void doUpdateVisitedHistory(WebView v, String u, boolean r) {
+        cur = u;
+        bar.evaluateJavascript("setUrl(" + JSONObject.quote(u) + ")", null);
+      }
+    });
 
-    protected void onStop() {
-        super.onStop();
-        if (!w) System.exit(0);
-    }
+    LinearLayout l = new LinearLayout(this);
+    l.setOrientation(1);
+    l.setBackgroundColor(0xFF000000);
+    l.addView(bar, new LinearLayout.LayoutParams(-1, (int) (52 * d)));
+    l.addView(w, new LinearLayout.LayoutParams(-1, 0, 1));
+    setContentView(l);
+    open(getIntent());
+  }
 
-    public void onItemClick(AdapterView<?> a, View v, int i, long id) {
-        startActivity(getPackageManager().getLaunchIntentForPackage(m.get(ad.getItem(i))));
-    }
+  void open(Intent i) {
+    String u = i.getDataString();
+    w.loadUrl(u != null ? u : "https://www.google.com");
+  }
 
-    public void afterTextChanged(Editable e) { ad.getFilter().filter(e); }
-    public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
-    public void onTextChanged(CharSequence c, int a, int b, int d) { }
+  protected void onNewIntent(Intent i) {
+    if (i.getDataString() != null) open(i);
+  }
+
+  @JavascriptInterface public void go(String u) { p = u; runOnUiThread(this); }
+  @JavascriptInterface public String cur() { return cur; }
+  public void run() { w.loadUrl(p); }
+
+  public void onBackPressed() {
+    if (w.canGoBack()) w.goBack(); else super.onBackPressed();
+  }
 }
-
-##### FILE: AndroidManifest.xml
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="m.l"><uses-sdk android:minSdkVersion="29" android:targetSdkVersion="29"/><application android:label="L"><activity android:name=".A" android:exported="true" android:launchMode="singleTask"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter></activity></application></manifest>
-
-##### FILE: build.sh
-set -e
-S=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
-B=$(ls -d $S/build-tools/* | sort -V | tail -1)
-J=$(ls -d $S/platforms/android-*/android.jar | sort -V | tail -1)
-rm -rf out
-mkdir -p out/c
-javac --release 8 -cp $J -d out/c A.java
-$B/d8 --release --min-api 29 --lib $J --output out $(find out/c -name '*.class')
-$B/aapt2 link -I $J --manifest AndroidManifest.xml --min-sdk-version 29 --target-sdk-version 29 -o out/a.apk
-(cd out && zip -q a.apk classes.dex)
-$B/zipalign -f 4 out/a.apk out/z.apk
-keytool -genkeypair -keystore out/k.jks -storepass pass123 -keypass pass123 -alias k -dname CN=a -keyalg EC -keysize 256 -validity 10000
-$B/apksigner sign --ks out/k.jks --ks-pass pass:pass123 --v1-signing-enabled true --v2-signing-enabled false --v3-signing-enabled false --out out/micro-launcher.apk out/z.apk
+=== assets/index.html ===
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>b</title>
+<style>
+:root{--bg:#000;--fg:#e8e6e1;--bar:#111;--ac:#7aa2ff;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif}
+body{display:flex;align-items:center;gap:6px;padding:6px}
+form{flex:1;min-width:0;display:flex;background:var(--bar);border-radius:10px}
+form:focus-within{box-shadow:0 0 0 2px var(--ac)}
+input{flex:1;min-width:0;height:40px;border:0;padding:0 0 0 12px;background:none;color:var(--fg);font:inherit;outline:none}
+button{flex:0 0 44px;height:40px;border:0;border-radius:10px;background:none;color:var(--fg);font-size:18px}
+button:active{color:var(--ac)}
+</style>
+</head>
+<body>
+<form id="s"><input id="u" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="Endereço"><button type="submit" aria-label="Enviar">➤</button></form>
+<script>
+var u=document.getElementById('u');
+function call(m,a){try{B[m](a)}catch(e){}}
+function norm(t){
+  t=t.trim();if(!t)return'';
+  if(/^https?:\/\//i.test(t))return t;
+  if(/^[^\s]+\.[^\s]{2,}$/.test(t)||/^localhost(:\d+)?(\/|$)/.test(t))return'https://'+t;
+  return'https://www.google.com/search?q='+encodeURIComponent(t);
+}
+document.getElementById('s').onsubmit=function(e){e.preventDefault();var x=norm(u.value);if(x){call('go',x);u.blur()}};
+u.onfocus=function(){u.select()};
+// o Java chama setUrl(url) a cada navegação
+function setUrl(x){if(document.activeElement!==u)u.value=x}
+try{setUrl(B.cur())}catch(e){}
+</script>
+</body>
+</html>
