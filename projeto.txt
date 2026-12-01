@@ -2,7 +2,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="b.r">
 <uses-permission android:name="android.permission.INTERNET"/>
-<application android:label="b" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+<application android:label="b" android:allowBackup="false" android:usesCleartextTraffic="true" android:vmSafeMode="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+<meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false"/>
+<meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true"/>
 <activity android:name=".M" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode|density">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="http"/><data android:scheme="https"/></intent-filter>
@@ -12,104 +14,243 @@
 === M.java ===
 package b.r;
 
-import android.app.Activity;
-import android.content.Intent;
-import android.os.Bundle;
-import android.webkit.JavascriptInterface;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
-import android.widget.LinearLayout;
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import android.net.Uri;
+import android.view.KeyEvent;
+import android.webkit.*;
+import android.widget.*;
+import java.io.File;
+import java.util.*;
 import org.json.JSONObject;
 
 public class M extends Activity implements Runnable {
-  WebView bar, w;
-  String cur = "", p;
+  WebView w;
+  EditText bar;
+  SharedPreferences k; // o cofre: só o que foi marcado
+  final Handler h = new Handler();
+  final Set<String> seen = new HashSet<>(), pend = new HashSet<>();
+  boolean asking;
+
+  // apaga tudo, menos o cofre
+  void wipe(File d) {
+    File[] c = d.listFiles();
+    if (c != null) for (File x : c)
+      if (!x.getPath().contains("/shared_prefs/k.xml")) { wipe(x); x.delete(); }
+  }
 
   protected void onCreate(Bundle s) {
+    wipe(getDataDir()); // antes de criar qualquer WebView
     super.onCreate(s);
     getWindow().setStatusBarColor(0xFF000000);
     getWindow().setNavigationBarColor(0xFF000000);
-    float d = getResources().getDisplayMetrics().density;
+    k = getSharedPreferences("k", 0);
 
-    bar = new WebView(this);
-    bar.setBackgroundColor(0xFF000000);
-    bar.getSettings().setJavaScriptEnabled(true);
-    bar.addJavascriptInterface(this, "B"); // so a barra local tem a ponte
-    bar.loadUrl("file:///android_asset/index.html");
+    // restaura cookies; localStorage fica pendente até abrir o site
+    for (Map.Entry<String, ?> e : k.getAll().entrySet()) {
+      String[] a = e.getKey().split("\n", 3);
+      if (a[0].equals("C")) CookieManager.getInstance().setCookie(a[1], (String) e.getValue());
+      else pend.add(a[1]);
+    }
+
+    bar = new EditText(this);
+    bar.setSingleLine();
+    bar.setInputType(17); // texto + URI
+    bar.setImeOptions(2); // botão "Ir"
+    bar.setSelectAllOnFocus(true);
+    bar.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+      public boolean onEditorAction(TextView v, int id, KeyEvent e) {
+        if (e == null || e.getAction() == 0) go(bar.getText().toString().trim());
+        return true;
+      }
+    });
+    Button m = new Button(this);
+    m.setText("☑");
+    m.setOnClickListener(new android.view.View.OnClickListener() {
+      public void onClick(android.view.View v) { manage(); }
+    });
 
     w = new WebView(this);
     WebSettings t = w.getSettings();
     t.setJavaScriptEnabled(true);
     t.setDomStorageEnabled(true);
+    t.setCacheMode(WebSettings.LOAD_NO_CACHE);
+    t.setGeolocationEnabled(false);
+    t.setAllowFileAccess(false);
     w.setWebViewClient(new WebViewClient() {
       public void doUpdateVisitedHistory(WebView v, String u, boolean r) {
-        cur = u;
-        bar.evaluateJavascript("setUrl(" + JSONObject.quote(u) + ")", null);
+        if (!bar.hasFocus()) bar.setText(u);
       }
+      public void onPageFinished(WebView v, String u) { restore(u); }
     });
 
-    LinearLayout l = new LinearLayout(this);
+    LinearLayout top = new LinearLayout(this), l = new LinearLayout(this);
+    top.addView(bar, new LinearLayout.LayoutParams(0, -2, 1));
+    top.addView(m, new LinearLayout.LayoutParams((int) (52 * getResources().getDisplayMetrics().density), -2));
     l.setOrientation(1);
-    l.setBackgroundColor(0xFF000000);
-    l.addView(bar, new LinearLayout.LayoutParams(-1, (int) (52 * d)));
+    l.addView(top);
     l.addView(w, new LinearLayout.LayoutParams(-1, 0, 1));
     setContentView(l);
-    open(getIntent());
-  }
-
-  void open(Intent i) {
-    String u = i.getDataString();
+    String u = getIntent().getDataString();
     w.loadUrl(u != null ? u : "https://www.google.com");
   }
 
-  protected void onNewIntent(Intent i) {
-    if (i.getDataString() != null) open(i);
+  void go(String t) {
+    if (t.isEmpty()) return;
+    if (!t.matches("(?i)https?://.*"))
+      t = t.matches("\\S+\\.\\S{2,}|localhost(:\\d+)?(/.*)?") ? "https://" + t
+          : "https://www.google.com/search?q=" + Uri.encode(t);
+    w.loadUrl(t);
+    bar.clearFocus();
+    ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+        .hideSoftInputFromWindow(bar.getWindowToken(), 0);
   }
 
-  @JavascriptInterface public void go(String u) { p = u; runOnUiThread(this); }
-  @JavascriptInterface public String cur() { return cur; }
-  public void run() { w.loadUrl(p); }
+  static String origin(String u) {
+    Uri x = Uri.parse(u);
+    return x.getScheme() + "://" + x.getEncodedAuthority();
+  }
+
+  // devolve o localStorage salvo e recarrega (uma vez por site)
+  void restore(String u) {
+    String o = origin(u);
+    if (!pend.remove(o)) return;
+    JSONObject j = new JSONObject();
+    for (Map.Entry<String, ?> e : k.getAll().entrySet()) {
+      String[] a = e.getKey().split("\n", 3);
+      if (a[0].equals("L") && a[1].equals(o))
+        try { j.put(a[2], e.getValue()); } catch (Exception x) {}
+    }
+    w.evaluateJavascript("if(location.origin===" + JSONObject.quote(o) + "){var d=" + j
+        + ";for(var i in d)localStorage.setItem(i,d[i]);location.reload()}", null);
+  }
+
+  static List<String> pairs(String url) {
+    String c = CookieManager.getInstance().getCookie(url);
+    return c == null ? new ArrayList<String>() : Arrays.asList(c.split("; "));
+  }
+
+  // roda a cada 2 s: pega também login feito sem recarregar a página
+  public void run() {
+    h.postDelayed(this, 2000);
+    final String u = w.getUrl();
+    if (u == null || !u.startsWith("http") || pend.contains(origin(u))) return;
+    w.evaluateJavascript("(function(){try{var o={},i,n;for(i=0;i<localStorage.length;i++){"
+        + "n=localStorage.key(i);o[n]=localStorage.getItem(n)}return o}catch(e){return{}}})()",
+        new ValueCallback<String>() {
+          public void onReceiveValue(String r) {
+            if (u.equals(w.getUrl())) scan(u, r);
+          }
+        });
+  }
+
+  void scan(String u, String json) {
+    Map<String, String> now = new LinkedHashMap<>();
+    Uri x = Uri.parse(u);
+    String sc = x.getScheme(), host = x.getHost();
+    for (String p : pairs(u)) {
+      int q = p.indexOf('=');
+      if (q < 1) continue;
+      String n = p.substring(0, q), d = host;
+      // se o domínio pai também enxerga o cookie, ele vale para os subdomínios
+      if (!n.startsWith("__Host-"))
+        for (String s = host; s.indexOf('.') != s.lastIndexOf('.'); ) {
+          s = s.substring(s.indexOf('.') + 1);
+          if (pairs(sc + "://" + s).contains(p)) d = s;
+        }
+      now.put("C\n" + sc + "://" + d + "\n" + n, p + "; Path=/"
+          + (sc.equals("https") ? "; Secure" : "") + (d.equals(host) ? "" : "; Domain=" + d));
+    }
+    try {
+      JSONObject j = new JSONObject(json);
+      for (Iterator<String> i = j.keys(); i.hasNext(); ) {
+        String n = i.next();
+        now.put("L\n" + origin(u) + "\n" + n, j.getString(n));
+      }
+    } catch (Exception e) {}
+
+    // nada é gravado aqui: item novo ou valor alterado só entra pelo popup
+    List<String> novos = new ArrayList<>();
+    for (Map.Entry<String, String> e : now.entrySet())
+      if (!seen.contains(e.getKey()) && !e.getValue().equals(k.getString(e.getKey(), null)))
+        novos.add(e.getKey());
+    if (!novos.isEmpty() && !asking) ask(host, novos, now);
+  }
+
+  static String label(String key) {
+    String[] a = key.split("\n", 3);
+    return (a[0].equals("C") ? "Cookie: " : "Dado local: ") + a[2] + "\n" + Uri.parse(a[1]).getHost();
+  }
+
+  // popup com as checkboxes nativas
+  void dialog(String title, final List<String> keys, final boolean[] on, String ok, String no,
+      DialogInterface.OnClickListener save, final Runnable end) {
+    CharSequence[] names = new CharSequence[keys.size()];
+    for (int i = 0; i < names.length; i++) names[i] = label(keys.get(i));
+    asking = true;
+    new AlertDialog.Builder(this).setTitle(title)
+        .setMultiChoiceItems(names, on, new DialogInterface.OnMultiChoiceClickListener() {
+          public void onClick(DialogInterface d, int i, boolean c) { on[i] = c; }
+        })
+        .setPositiveButton(ok, save).setNegativeButton(no, null)
+        .setOnDismissListener(new DialogInterface.OnDismissListener() {
+          public void onDismiss(DialogInterface d) {
+            asking = false;
+            if (end != null) end.run();
+          }
+        }).show();
+  }
+
+  void ask(String host, final List<String> keys, final Map<String, String> val) {
+    final boolean[] on = new boolean[keys.size()]; // tudo desmarcado
+    // quem não for salvo (inclusive ao fechar o popup) não é perguntado de novo nesta sessão
+    final Set<String> saved = new HashSet<>();
+    dialog("Salvar de " + host + "?", keys, on, "Salvar marcados", "Nada",
+        new DialogInterface.OnClickListener() {
+          public void onClick(DialogInterface d, int b) {
+            SharedPreferences.Editor ed = k.edit();
+            for (int i = 0; i < on.length; i++)
+              if (on[i]) { ed.putString(keys.get(i), val.get(keys.get(i))); saved.add(keys.get(i)); }
+            ed.commit();
+          }
+        }, new Runnable() {
+          public void run() {
+            for (String key : keys) if (!saved.contains(key)) seen.add(key);
+          }
+        });
+  }
+
+  // botão ☑: desmarque para esquecer
+  void manage() {
+    final List<String> keys = new ArrayList<>(new TreeSet<>(k.getAll().keySet()));
+    if (keys.isEmpty()) { Toast.makeText(this, "Nada salvo", 0).show(); return; }
+    final boolean[] on = new boolean[keys.size()];
+    Arrays.fill(on, true);
+    dialog("Salvos", keys, on, "Aplicar", "Cancelar", new DialogInterface.OnClickListener() {
+      public void onClick(DialogInterface d, int b) {
+        SharedPreferences.Editor ed = k.edit();
+        for (int i = 0; i < on.length; i++) if (!on[i]) ed.remove(keys.get(i));
+        ed.commit();
+      }
+    }, null);
+  }
+
+  protected void onResume() { super.onResume(); h.postDelayed(this, 2000); }
+  protected void onPause() { h.removeCallbacks(this); super.onPause(); }
+
+  protected void onNewIntent(Intent i) {
+    if (i.getDataString() != null) w.loadUrl(i.getDataString());
+  }
 
   public void onBackPressed() {
     if (w.canGoBack()) w.goBack(); else super.onBackPressed();
   }
+
+  // ao fechar: limpa tudo (menos o cofre) e mata o processo
+  protected void onDestroy() {
+    super.onDestroy();
+    wipe(getDataDir());
+    android.os.Process.killProcess(android.os.Process.myPid());
+  }
 }
-=== assets/index.html ===
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>b</title>
-<style>
-:root{--bg:#000;--fg:#e8e6e1;--bar:#111;--ac:#7aa2ff;color-scheme:dark}
-*{box-sizing:border-box;margin:0}
-html,body{height:100%;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif}
-body{display:flex;align-items:center;gap:6px;padding:6px}
-form{flex:1;min-width:0;display:flex;background:var(--bar);border-radius:10px}
-form:focus-within{box-shadow:0 0 0 2px var(--ac)}
-input{flex:1;min-width:0;height:40px;border:0;padding:0 0 0 12px;background:none;color:var(--fg);font:inherit;outline:none}
-button{flex:0 0 44px;height:40px;border:0;border-radius:10px;background:none;color:var(--fg);font-size:18px}
-button:active{color:var(--ac)}
-</style>
-</head>
-<body>
-<form id="s"><input id="u" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="Endereço"><button type="submit" aria-label="Enviar">➤</button></form>
-<script>
-var u=document.getElementById('u');
-function call(m,a){try{B[m](a)}catch(e){}}
-function norm(t){
-  t=t.trim();if(!t)return'';
-  if(/^https?:\/\//i.test(t))return t;
-  if(/^[^\s]+\.[^\s]{2,}$/.test(t)||/^localhost(:\d+)?(\/|$)/.test(t))return'https://'+t;
-  return'https://www.google.com/search?q='+encodeURIComponent(t);
-}
-document.getElementById('s').onsubmit=function(e){e.preventDefault();var x=norm(u.value);if(x){call('go',x);u.blur()}};
-u.onfocus=function(){u.select()};
-// o Java chama setUrl(url) a cada navegação
-function setUrl(x){if(document.activeElement!==u)u.value=x}
-try{setUrl(B.cur())}catch(e){}
-</script>
-</body>
-</html>
