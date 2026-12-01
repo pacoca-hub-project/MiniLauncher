@@ -1,4 +1,4 @@
-PROJETO: MiniLauncher v6 (so texto, 1 Activity, 1 arquivo Java, zero libs, sem Gradle, sem aapt2)
+PROJETO: MiniLauncher v9 (padrao do Android, 1 Activity, 1 arquivo Java, zero libs, sem Gradle, sem aapt2)
 Suba SOMENTE 2 arquivos no GitHub:
   1) projeto.txt  (na raiz)
   2) .github/workflows/build.yml
@@ -12,29 +12,63 @@ Cada arquivo comeca numa linha "##### FILE: caminho".
 ##### FILE: A.java
 package m.l;
 
-import android.app.ListActivity;
+import android.app.Activity;
 import android.content.*;
 import android.content.pm.*;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
-import android.view.View;
+import android.view.*;
 import android.widget.*;
 import java.util.*;
 
-public class A extends ListActivity implements AdapterView.OnItemLongClickListener {
+public class A extends Activity implements AdapterView.OnItemClickListener, View.OnClickListener {
     List<ResolveInfo> apps;
-    final List<ActivityInfo> shown = new ArrayList<>();
-    ArrayAdapter<CharSequence> list;
+    ArrayAdapter<ResolveInfo> list;
+    GridView grid;
+    LinearLayout root;
+    TextView button;
     boolean drawer;
     int seq;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        setListAdapter(list = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1));
-        getListView().setOnItemLongClickListener(this);
+        list = new ArrayAdapter<ResolveInfo>(this, 0) {
+            @Override
+            public View getView(int i, View v, ViewGroup p) {
+                TextView t = (TextView) v;
+                if (t == null) {
+                    t = new TextView(A.this);
+                    t.setGravity(17);
+                    t.setSingleLine();
+                }
+                t.setHeight(grid.getColumnWidth());
+                ResolveInfo r = getItem(i);
+                Drawable d = r.loadIcon(getPackageManager());
+                t.setCompoundDrawablesWithIntrinsicBounds(null, d, null, null);
+                t.setText(r.nonLocalizedLabel);
+                return t;
+            }
+        };
+        grid = new GridView(this);
+        grid.setNumColumns(4);
+        grid.setAdapter(list);
+        grid.setOnItemClickListener(this);
+        registerForContextMenu(grid);   // segurar = menu de contexto do Android
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+        // linha de lista nativa do Android, usada como botao
+        button = (TextView) View.inflate(this, android.R.layout.simple_list_item_1, null);
+        button.setOnClickListener(this);
+        setContentView(root);
     }
 
-    // recarrega os apps so se algum pacote mudou
+    public void onClick(View v) {
+        show(!drawer);
+    }
+
+    // recarrega a lista so se algum pacote mudou
     @Override
     protected void onResume() {
         super.onResume();
@@ -53,24 +87,29 @@ public class A extends ListActivity implements AdapterView.OnItemLongClickListen
     void show(boolean d) {
         drawer = d;
         list.clear();
-        shown.clear();
         for (ResolveInfo r : apps)
-            if (d || getPreferences(0).contains(r.activityInfo.name)) {
-                shown.add(r.activityInfo);
-                list.add(r.nonLocalizedLabel);
-            }
+            if (!r.activityInfo.packageName.equals(getPackageName())   // esconde o proprio ML
+                    && (d || getPreferences(0).contains(r.activityInfo.name))) list.add(r);
+        // gaveta: X em cima, a esquerda; tela inicial: seta embaixo, no centro
+        root.removeView(button);
+        root.addView(button, d ? 0 : 1);
+        button.setText(d ? "\u2715" : "\u25B2");
+        button.setGravity(d ? 19 : 17);
+    }
+
+    public void onItemClick(AdapterView<?> a, View v, int i, long id) {
+        ActivityInfo c = list.getItem(i).activityInfo;
+        startActivity(new Intent().setClassName(c.packageName, c.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     @Override
-    protected void onListItemClick(ListView l, View v, int i, long id) {
-        ActivityInfo c = shown.get(i);
-        // NEW_TASK | NO_ANIMATION
-        startActivity(new Intent().setClassName(c.packageName, c.name).addFlags(0x10010000));
+    public void onCreateContextMenu(ContextMenu m, View v, ContextMenu.ContextMenuInfo info) {
+        m.add(drawer ? "Fixar" : "Remover");
     }
 
-    // segurar: na gaveta fixa, na tela inicial remove
-    public boolean onItemLongClick(AdapterView<?> a, View v, int i, long id) {
-        String k = shown.get(i).name;
+    @Override
+    public boolean onContextItemSelected(MenuItem item) {
+        String k = list.getItem(((AdapterView.AdapterContextMenuInfo) item.getMenuInfo()).position).activityInfo.name;
         SharedPreferences.Editor e = getPreferences(0).edit();
         if (drawer) e.putBoolean(k, true).apply();
         else {
@@ -80,10 +119,9 @@ public class A extends ListActivity implements AdapterView.OnItemLongClickListen
         return true;
     }
 
-    // voltar abre e fecha a gaveta
     @Override
     public void onBackPressed() {
-        show(!drawer);
+        show(false);
     }
 }
 
@@ -96,16 +134,14 @@ NS = 'http://schemas.android.com/apk/res/android'
 # atributos android: (id do recurso). A ordem dos ids importa.
 IDS = {'theme': 0x01010000, 'label': 0x01010001, 'name': 0x01010003,
        'exported': 0x01010010, 'launchMode': 0x0101001d, 'minSdkVersion': 0x0101020c,
-       'versionCode': 0x0101021b, 'targetSdkVersion': 0x01010270,
-       'hardwareAccelerated': 0x010102d3}
+       'versionCode': 0x0101021b, 'targetSdkVersion': 0x01010270}
 
 def cat(n): return ('category', {'name': 'android.intent.category.' + n}, [])
 
 TREE = ('manifest', {'package': 'm.l', 'versionCode': 1}, [
     ('uses-sdk', {'minSdkVersion': 26, 'targetSdkVersion': 34}, []),
     ('uses-permission', {'name': 'android.permission.QUERY_ALL_PACKAGES'}, []),
-    ('application', {'theme': ('ref', 0x01030009), 'label': 'ML',   # Theme.Black.NoTitleBar
-                     'hardwareAccelerated': False}, [   # sem GPU: menos RAM
+    ('application', {'theme': ('ref', 0x0103013d), 'label': 'ML'}, [   # Theme.DeviceDefault.Wallpaper.NoTitleBar
         ('activity', {'name': 'm.l.A', 'exported': True, 'launchMode': 2}, [  # 2 = singleTask
             ('intent-filter', {}, [
                 ('action', {'name': 'android.intent.action.MAIN'}, []),
