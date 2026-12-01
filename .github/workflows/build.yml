@@ -1,34 +1,55 @@
-name: build
-on: [push, workflow_dispatch]
+name: Build APK
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
 jobs:
-  apk:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: extrair projeto.txt
+
+      - name: Extrair projeto.txt
         run: |
-          P=$(find . -maxdepth 1 -iname projeto.txt | head -1)
-          test -n "$P" || { echo "projeto.txt não encontrado"; exit 1; }
-          awk '{sub(/\r$/,"")} /^=== .* ===$/{f=$2;d=f;sub(/\/[^\/]*$/,"",d);if(d!=f)system("mkdir -p " d);printf "" > f;next} f{print > f}' "$P"
-          ls AndroidManifest.xml M.java
-      - name: build
+          python3 - <<'EOF'
+          import os, re
+          def salvar(p, b):
+              if p:
+                  d = os.path.dirname(p)
+                  if d:
+                      os.makedirs(d, exist_ok=True)
+                  open(p, 'w', encoding='utf-8', newline='\n').write(''.join(b))
+          cur, buf = None, []
+          for l in open('projeto.txt', encoding='utf-8'):
+              m = re.match(r'^##### FILE: (.+?)\s*$', l)
+              if m:
+                  salvar(cur, buf)
+                  cur, buf = m.group(1), []
+              else:
+                  buf.append(l)
+          salvar(cur, buf)
+          EOF
+          find . -path ./.git -prune -o -type f -print | sort
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Chave de assinatura (debug)
         run: |
-          set -e
-          SDK=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
-          AJ=$(ls -d $SDK/platforms/android-* | sort -V | tail -1)/android.jar
-          BT=$(ls -d $SDK/build-tools/* | sort -V | tail -1)
-          mkdir -p o d
-          $BT/aapt2 link -o a.apk -I $AJ --manifest AndroidManifest.xml \
-            --min-sdk-version 24 --target-sdk-version 34 --version-code $GITHUB_RUN_NUMBER --version-name $GITHUB_RUN_NUMBER
-          javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -cp $AJ -d o M.java
-          $BT/d8 --release --min-api 24 --lib $AJ --output d $(find o -name '*.class')
-          (cd d && zip -q ../a.apk classes.dex)
-          $BT/zipalign -f 4 a.apk z.apk
-          keytool -genkeypair -keystore k.jks -storepass 123456 -keypass 123456 \
-            -alias k -keyalg EC -keysize 256 -validity 10000 -dname CN=b
-          $BT/apksigner sign --ks k.jks --ks-pass pass:123456 --out b.apk z.apk
-          echo "APK: $(stat -c%s b.apk) bytes" | tee -a $GITHUB_STEP_SUMMARY
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Compilar
+        run: gradle assembleRelease --no-daemon
+
       - uses: actions/upload-artifact@v4
         with:
-          name: b
-          path: b.apk
+          name: TecladoLeve
+          path: app/build/outputs/apk/release/*.apk
