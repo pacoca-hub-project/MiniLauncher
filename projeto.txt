@@ -1,4 +1,4 @@
-PROJETO: MiniLauncher v9 (padrao do Android, 1 Activity, 1 arquivo Java, zero libs, sem Gradle, sem aapt2)
+PROJETO: MiniLauncher v12 (so gaveta, 1 Activity, 1 arquivo Java, zero libs, sem Gradle, sem aapt2)
 Suba SOMENTE 2 arquivos no GitHub:
   1) projeto.txt  (na raiz)
   2) .github/workflows/build.yml
@@ -13,21 +13,17 @@ Cada arquivo comeca numa linha "##### FILE: caminho".
 package m.l;
 
 import android.app.Activity;
+import android.app.role.RoleManager;
 import android.content.*;
 import android.content.pm.*;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.view.*;
 import android.widget.*;
-import java.util.*;
 
-public class A extends Activity implements AdapterView.OnItemClickListener, View.OnClickListener {
-    List<ResolveInfo> apps;
+public class A extends Activity implements AdapterView.OnItemClickListener {
     ArrayAdapter<ResolveInfo> list;
     GridView grid;
-    LinearLayout root;
-    TextView button;
-    boolean drawer;
     int seq;
 
     @Override
@@ -41,11 +37,14 @@ public class A extends Activity implements AdapterView.OnItemClickListener, View
                     t = new TextView(A.this);
                     t.setGravity(17);
                     t.setSingleLine();
+                    t.setTextSize(12);
                 }
                 t.setHeight(grid.getColumnWidth());
                 ResolveInfo r = getItem(i);
                 Drawable d = r.loadIcon(getPackageManager());
-                t.setCompoundDrawablesWithIntrinsicBounds(null, d, null, null);
+                int s = getResources().getDimensionPixelSize(android.R.dimen.app_icon_size);
+                d.setBounds(0, 0, s, s);
+                t.setCompoundDrawables(null, d, null, null);
                 t.setText(r.nonLocalizedLabel);
                 return t;
             }
@@ -54,18 +53,13 @@ public class A extends Activity implements AdapterView.OnItemClickListener, View
         grid.setNumColumns(4);
         grid.setAdapter(list);
         grid.setOnItemClickListener(this);
-        registerForContextMenu(grid);   // segurar = menu de contexto do Android
-        root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
-        // linha de lista nativa do Android, usada como botao
-        button = (TextView) View.inflate(this, android.R.layout.simple_list_item_1, null);
-        button.setOnClickListener(this);
-        setContentView(root);
-    }
-
-    public void onClick(View v) {
-        show(!drawer);
+        setContentView(grid);
+        // pede para ser o launcher padrao (Android 10+)
+        if (b == null && android.os.Build.VERSION.SDK_INT >= 29) {
+            RoleManager m = getSystemService(RoleManager.class);
+            if (!m.isRoleHeld(RoleManager.ROLE_HOME))
+                startActivityForResult(m.createRequestRoleIntent(RoleManager.ROLE_HOME), 0);
+        }
     }
 
     // recarrega a lista so se algum pacote mudou
@@ -75,26 +69,16 @@ public class A extends Activity implements AdapterView.OnItemClickListener, View
         PackageManager pm = getPackageManager();
         ChangedPackages c = pm.getChangedPackages(seq);
         if (c != null) seq = c.getSequenceNumber();
-        if (c != null || apps == null) {
-            apps = pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
-            for (ResolveInfo r : apps) r.nonLocalizedLabel = r.loadLabel(pm);
-            Collections.sort(apps, new ResolveInfo.DisplayNameComparator(pm));
+        if (c != null || list.isEmpty()) {
+            list.clear();
+            for (ResolveInfo r : pm.queryIntentActivities(
+                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0))
+                if (!r.activityInfo.packageName.equals(getPackageName())) {   // esconde o proprio ML
+                    r.nonLocalizedLabel = r.loadLabel(pm);
+                    list.add(r);
+                }
+            list.sort(new ResolveInfo.DisplayNameComparator(pm));
         }
-        show(false);
-    }
-
-    // true = gaveta (todos); false = tela inicial (fixados)
-    void show(boolean d) {
-        drawer = d;
-        list.clear();
-        for (ResolveInfo r : apps)
-            if (!r.activityInfo.packageName.equals(getPackageName())   // esconde o proprio ML
-                    && (d || getPreferences(0).contains(r.activityInfo.name))) list.add(r);
-        // gaveta: X em cima, a esquerda; tela inicial: seta embaixo, no centro
-        root.removeView(button);
-        root.addView(button, d ? 0 : 1);
-        button.setText(d ? "\u2715" : "\u25B2");
-        button.setGravity(d ? 19 : 17);
     }
 
     public void onItemClick(AdapterView<?> a, View v, int i, long id) {
@@ -102,26 +86,9 @@ public class A extends Activity implements AdapterView.OnItemClickListener, View
         startActivity(new Intent().setClassName(c.packageName, c.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
-    @Override
-    public void onCreateContextMenu(ContextMenu m, View v, ContextMenu.ContextMenuInfo info) {
-        m.add(drawer ? "Fixar" : "Remover");
-    }
-
-    @Override
-    public boolean onContextItemSelected(MenuItem item) {
-        String k = list.getItem(((AdapterView.AdapterContextMenuInfo) item.getMenuInfo()).position).activityInfo.name;
-        SharedPreferences.Editor e = getPreferences(0).edit();
-        if (drawer) e.putBoolean(k, true).apply();
-        else {
-            e.remove(k).apply();
-            show(false);
-        }
-        return true;
-    }
-
+    // launcher nao fecha com o botao voltar
     @Override
     public void onBackPressed() {
-        show(false);
     }
 }
 
@@ -133,12 +100,11 @@ from zopfli.zlib import compress
 NS = 'http://schemas.android.com/apk/res/android'
 # atributos android: (id do recurso). A ordem dos ids importa.
 IDS = {'theme': 0x01010000, 'label': 0x01010001, 'name': 0x01010003,
-       'exported': 0x01010010, 'launchMode': 0x0101001d, 'minSdkVersion': 0x0101020c,
-       'versionCode': 0x0101021b, 'targetSdkVersion': 0x01010270}
+       'exported': 0x01010010, 'launchMode': 0x0101001d, 'minSdkVersion': 0x0101020c, 'targetSdkVersion': 0x01010270}
 
 def cat(n): return ('category', {'name': 'android.intent.category.' + n}, [])
 
-TREE = ('manifest', {'package': 'm.l', 'versionCode': 1}, [
+TREE = ('manifest', {'package': 'm.l'}, [
     ('uses-sdk', {'minSdkVersion': 26, 'targetSdkVersion': 34}, []),
     ('uses-permission', {'name': 'android.permission.QUERY_ALL_PACKAGES'}, []),
     ('application', {'theme': ('ref', 0x0103013d), 'label': 'ML'}, [   # Theme.DeviceDefault.Wallpaper.NoTitleBar
@@ -210,18 +176,28 @@ import java.security.*;
 import java.util.Arrays;
 
 // Assinatura APK v2 (ECDSA P-256) SEM o preenchimento de 4 KB do apksigner.
-// uso: java Sign.java entrada.apk saida.apk chave.p12 senha
+// uso: java Sign.java entrada.apk saida.apk
 public class Sign {
     public static void main(String[] a) throws Exception {
         byte[] apk = Files.readAllBytes(Paths.get(a[0]));
         int end = apk.length - 22;                          // EOCD (zip sem comentario)
         int cd = le(apk).getInt(end + 16);                  // inicio do diretorio central
 
-        KeyStore ks = KeyStore.getInstance("PKCS12");
-        try (InputStream in = new FileInputStream(a[2])) { ks.load(in, a[3].toCharArray()); }
-        String alias = ks.aliases().nextElement();
-        PrivateKey key = (PrivateKey) ks.getKey(alias, a[3].toCharArray());
-        java.security.cert.Certificate cert = ks.getCertificate(alias);
+        // chave nova a cada build + certificado X.509 minimo (sem extensoes)
+        KeyPairGenerator gen = KeyPairGenerator.getInstance("EC");
+        gen.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
+        KeyPair pair0 = gen.generateKeyPair();
+        PrivateKey key = pair0.getPrivate();
+        byte[] spki = pair0.getPublic().getEncoded();
+        byte[] ecdsa = {48, 10, 6, 8, 42, -122, 72, -50, 61, 4, 3, 2};   // ecdsa-with-SHA256
+        byte[] name = {48, 12, 49, 10, 48, 8, 6, 3, 85, 4, 3, 12, 1, 109};  // CN=m
+        byte[] tbs = der(0x30, new byte[] {2, 1, 1}, ecdsa, name,
+                der(0x30, der(0x17, "250101000000Z".getBytes("US-ASCII")),
+                          der(0x17, "491231235959Z".getBytes("US-ASCII"))), name, spki);
+        byte[] cert = der(0x30, tbs, ecdsa, der(0x03, new byte[1], sign(key, tbs)));
+        // confere se o certificado e valido antes de usar
+        java.security.cert.CertificateFactory.getInstance("X.509")
+                .generateCertificate(new ByteArrayInputStream(cert)).verify(pair0.getPublic());
 
         // digest do conteudo, em blocos de 1 MB
         ByteArrayOutputStream chunks = new ByteArrayOutputStream();
@@ -243,11 +219,8 @@ public class Sign {
                 .digest(cat(new byte[] {0x5a}, num(count), chunks.toByteArray()));
 
         byte[] alg = num(0x0201);                           // ECDSA + SHA-256
-        byte[] data = cat(lp(lp(cat(alg, lp(digest)))), lp(lp(cert.getEncoded())), lp(new byte[0]));
-        Signature s = Signature.getInstance("SHA256withECDSA");
-        s.initSign(key);
-        s.update(data);
-        byte[] signer = cat(lp(data), lp(lp(cat(alg, lp(s.sign())))), lp(cert.getPublicKey().getEncoded()));
+        byte[] data = cat(lp(lp(cat(alg, lp(digest)))), lp(lp(cert)), lp(new byte[0]));
+        byte[] signer = cat(lp(data), lp(lp(cat(alg, lp(sign(key, data))))), lp(spki));
         byte[] value = lp(lp(signer));
 
         byte[] pair = cat(num64(4 + value.length), num(0x7109871a), value);
@@ -258,6 +231,21 @@ public class Sign {
         le(eocd).putInt(16, cd + block.length);
         Files.write(Paths.get(a[1]), cat(Arrays.copyOfRange(apk, 0, cd), block,
                 Arrays.copyOfRange(apk, cd, end), eocd));
+    }
+
+    static byte[] sign(PrivateKey key, byte[] data) throws Exception {
+        Signature s = Signature.getInstance("SHA256withECDSA");
+        s.initSign(key);
+        s.update(data);
+        return s.sign();
+    }
+
+    static byte[] der(int tag, byte[]... parts) {
+        byte[] b = cat(parts);
+        byte[] len = b.length < 128 ? new byte[] {(byte) b.length}
+                : b.length < 256 ? new byte[] {(byte) 0x81, (byte) b.length}
+                : new byte[] {(byte) 0x82, (byte) (b.length >> 8), (byte) b.length};
+        return cat(new byte[] {(byte) tag}, len, b);
     }
 
     static ByteBuffer le(byte[] b) { return ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN); }
@@ -287,8 +275,6 @@ java -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 26 \
 }
 
 python3 pack.py out/dex/classes.dex out/unsigned.apk
-keytool -genkeypair -keystore out/k.p12 -storetype PKCS12 -storepass android \
-  -alias m -keyalg EC -groupname secp256r1 -validity 10000 -dname CN=m
-java Sign.java out/unsigned.apk out/micro-launcher.apk out/k.p12 android
+java Sign.java out/unsigned.apk out/micro-launcher.apk
 "$BT/apksigner" verify --min-sdk-version 26 out/micro-launcher.apk
 echo "APK: $(wc -c < out/micro-launcher.apk) bytes"
