@@ -1,8 +1,14 @@
 ### ESTRUTURA DO PROJETO ###
-# Coloque no GitHub como: MicroLauncher
-# Estrutura de pastas (crie exatamente assim):
+# Nome no GitHub: MiniLauncher
 #
-# MicroLauncher/
+# ATENÇÃO: Você PRECISA ter TODOS esses arquivos no repositório.
+# O erro "No file matched **.gradle" acontece porque falta
+# gradle/wrapper/gradle-wrapper.jar e gradle-wrapper.properties.
+#
+# MiniLauncher/
+# ├── .github/
+# │   └── workflows/
+# │       └── build.yml
 # ├── app/
 # │   ├── src/main/
 # │   │   ├── AndroidManifest.xml
@@ -17,8 +23,118 @@
 # │   │       │   └── item_app.xml
 # │   │       └── values/
 # │   │           └── strings.xml
-# │   └── build.gradle
-# └── build.gradle (raiz)
+# │   ├── build.gradle
+# │   └── proguard-rules.pro
+# ├── gradle/
+# │   └── wrapper/
+# │       ├── gradle-wrapper.jar   ← BINÁRIO, ver instrução abaixo
+# │       └── gradle-wrapper.properties
+# ├── build.gradle
+# ├── settings.gradle
+# ├── gradlew
+# └── gradlew.bat
+#
+# COMO GERAR gradle-wrapper.jar (faça UMA VEZ no PC com Android Studio):
+#   1. Abra o Android Studio
+#   2. Crie um projeto Android vazio qualquer
+#   3. Copie a pasta gradle/wrapper/ daquele projeto para cá
+#   OU instale Gradle 8.6 e rode: gradle wrapper --gradle-version=8.6
+#
+# Depois commite TUDO (incluindo gradlew, gradle-wrapper.jar) no GitHub.
+
+==================================================
+FILE: settings.gradle
+==================================================
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "MiniLauncher"
+include ':app'
+
+==================================================
+FILE: build.gradle (RAIZ)
+==================================================
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.3.2'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.22'
+    }
+}
+
+task clean(type: Delete) {
+    delete rootProject.buildDir
+}
+
+==================================================
+FILE: gradle/wrapper/gradle-wrapper.properties
+==================================================
+distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\://services.gradle.org/distributions/gradle-8.6-bin.zip
+networkTimeout=10000
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+
+==================================================
+FILE: gradlew  (chmod +x gradlew antes de commitar!)
+==================================================
+#!/bin/sh
+APP_NAME="Gradle"
+APP_BASE_NAME=`basename "$0"`
+DEFAULT_JVM_OPTS='"-Xmx64m" "-Xms64m"'
+warn () { echo "$*"; }
+die () { echo; echo "$*"; echo; exit 1; }
+cygwin=false; darwin=false; msys=false; nonstop=false
+case "`uname`" in
+  CYGWIN* ) cygwin=true ;;
+  Darwin*  ) darwin=true ;;
+  MSYS* | MINGW* ) msys=true ;;
+  NONSTOP* ) nonstop=true ;;
+esac
+CLASSPATH=$APP_HOME/gradle/wrapper/gradle-wrapper.jar
+if [ -n "$JAVA_HOME" ]; then
+    JAVACMD="$JAVA_HOME/bin/java"
+    if [ ! -x "$JAVACMD" ]; then die "JAVA_HOME=$JAVA_HOME is set but $JAVACMD is not executable."; fi
+else
+    JAVACMD="java"
+    which java >/dev/null 2>&1 || die "ERROR: JAVA_HOME is not set and java could not be found."
+fi
+exec "$JAVACMD" $DEFAULT_JVM_OPTS $JAVA_OPTS $GRADLE_OPTS \
+  "-Dorg.gradle.appname=$APP_BASE_NAME" \
+  -classpath "$CLASSPATH" \
+  org.gradle.wrapper.GradleWrapperMain "$@"
+
+==================================================
+FILE: gradlew.bat
+==================================================
+@rem Gradle startup script for Windows
+@if "%DEBUG%"=="" @echo off
+@rem Set local scope for the variables with windows NT shell
+if "%OS%"=="Windows_NT" setlocal
+set DIRNAME=%~dp0
+if "%DIRNAME%"=="" set DIRNAME=.
+set APP_BASE_NAME=%~n0
+set APP_HOME=%DIRNAME%
+set CLASSPATH=%APP_HOME%\gradle\wrapper\gradle-wrapper.jar
+set JAVACMD=java
+if defined JAVA_HOME (set JAVACMD=%JAVA_HOME%\bin\java.exe)
+"%JAVACMD%" %DEFAULT_JVM_OPTS% %JAVA_OPTS% %GRADLE_OPTS% "-Dorg.gradle.appname=%APP_BASE_NAME%" -classpath "%CLASSPATH%" org.gradle.wrapper.GradleWrapperMain %*
 
 ==================================================
 FILE: app/build.gradle
@@ -72,7 +188,7 @@ android {
 }
 
 dependencies {
-    // ZERO libs externas — apenas o SDK nativo
+    // ZERO libs externas
 }
 
 ==================================================
@@ -82,30 +198,18 @@ FILE: app/proguard-rules.pro
 -dontusemixedcaseclassnames
 -dontskipnonpubliclibraryclasses
 -dontpreverify
--verbose
 -keep class com.micro.launcher.** { *; }
 
 ==================================================
-FILE: build.gradle (RAIZ)
-==================================================
-buildscript {
-    repositories { google(); mavenCentral() }
-    dependencies {
-        classpath 'com.android.tools.build:gradle:8.3.0'
-        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.22'
-    }
-}
-task clean(type: Delete) { delete rootProject.buildDir }
-
-==================================================
-FILE: AndroidManifest.xml
+FILE: app/src/main/AndroidManifest.xml
 ==================================================
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
-        tools:ignore="QueryAllPackagesPermission"
-        xmlns:tools="http://schemas.android.com/tools"/>
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission"/>
 
     <application
         android:allowBackup="false"
@@ -137,7 +241,7 @@ FILE: AndroidManifest.xml
 </manifest>
 
 ==================================================
-FILE: res/values/strings.xml
+FILE: app/src/main/res/values/strings.xml
 ==================================================
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
@@ -148,7 +252,7 @@ FILE: res/values/strings.xml
 </resources>
 
 ==================================================
-FILE: res/layout/activity_home.xml
+FILE: app/src/main/res/layout/activity_home.xml
 ==================================================
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -171,7 +275,6 @@ FILE: res/layout/activity_home.xml
         android:stretchMode="columnWidth"
         android:gravity="center"/>
 
-    <!-- Área de swipe-up: View invisível na metade inferior -->
     <View
         android:id="@+id/swipe_zone"
         android:layout_width="match_parent"
@@ -182,7 +285,7 @@ FILE: res/layout/activity_home.xml
 </FrameLayout>
 
 ==================================================
-FILE: res/layout/activity_drawer.xml
+FILE: app/src/main/res/layout/activity_drawer.xml
 ==================================================
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -207,7 +310,7 @@ FILE: res/layout/activity_drawer.xml
 </FrameLayout>
 
 ==================================================
-FILE: res/layout/item_app.xml
+FILE: app/src/main/res/layout/item_app.xml
 ==================================================
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -241,7 +344,7 @@ FILE: res/layout/item_app.xml
 </LinearLayout>
 
 ==================================================
-FILE: kotlin/com/micro/launcher/AppAdapter.kt
+FILE: app/src/main/kotlin/com/micro/launcher/AppAdapter.kt
 ==================================================
 package com.micro.launcher
 
@@ -276,7 +379,7 @@ class AppAdapter(
 }
 
 ==================================================
-FILE: kotlin/com/micro/launcher/HomeActivity.kt
+FILE: app/src/main/kotlin/com/micro/launcher/HomeActivity.kt
 ==================================================
 package com.micro.launcher
 
@@ -288,9 +391,10 @@ import android.content.pm.ResolveInfo
 import android.os.Bundle
 import android.view.GestureDetector
 import android.view.MotionEvent
-import android.widget.AdapterView
+import android.view.WindowManager
 import android.widget.GridView
 import android.widget.Toast
+import kotlin.math.abs
 
 class HomeActivity : Activity() {
 
@@ -301,10 +405,7 @@ class HomeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setFlags(
-            android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER,
-            android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER
-        )
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
         overridePendingTransition(0, 0)
         setContentView(R.layout.activity_home)
 
@@ -315,43 +416,35 @@ class HomeActivity : Activity() {
         val grid = findViewById<GridView>(R.id.grid)
         grid.adapter = adapter
 
-        // Toque: abre app
         grid.setOnItemClickListener { _, _, pos, _ ->
             launchApp(homeApps[pos])
         }
 
-        // Long click: remove da home
         grid.setOnItemLongClickListener { _, _, pos, _ ->
             val app = homeApps[pos]
-            val key = key(app)
-            prefs.edit().remove(key).apply()
+            prefs.edit().remove(key(app)).apply()
             homeApps.removeAt(pos)
             adapter.notifyDataSetChanged()
             Toast.makeText(this, R.string.removed, Toast.LENGTH_SHORT).show()
             true
         }
 
-        // Swipe up abre drawer
         gesture = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vX: Float, vY: Float): Boolean {
-                if (e1 != null && e1.y - e2.y > 100 && Math.abs(vY) > 100) {
-                    openDrawer()
-                    return true
+                if (e1 != null && e1.y - e2.y > 100 && abs(vY) > 100) {
+                    openDrawer(); return true
                 }
                 return false
             }
         })
 
-        findViewById<android.view.View>(R.id.swipe_zone).setOnTouchListener { _, ev ->
-            gesture.onTouchEvent(ev)
-            true
+        val touchProxy = { _: android.view.View, ev: MotionEvent ->
+            gesture.onTouchEvent(ev); false
         }
-
-        // Swipe no fundo também
-        findViewById<android.view.View>(R.id.root).setOnTouchListener { _, ev ->
-            gesture.onTouchEvent(ev)
-            false
+        findViewById<android.view.View>(R.id.swipe_zone).setOnTouchListener { v, ev ->
+            gesture.onTouchEvent(ev); true
         }
+        findViewById<android.view.View>(R.id.root).setOnTouchListener(touchProxy)
     }
 
     override fun onResume() {
@@ -365,11 +458,8 @@ class HomeActivity : Activity() {
         homeApps.clear()
         val saved = prefs.all.keys
         if (saved.isEmpty()) return
-        val all = getAllApps()
-        val map = all.associateBy { key(it) }
-        for (k in saved) {
-            map[k]?.let { homeApps.add(it) }
-        }
+        val map = getAllApps().associateBy { key(it) }
+        for (k in saved) { map[k]?.let { homeApps.add(it) } }
     }
 
     private fun getAllApps(): List<ResolveInfo> {
@@ -381,12 +471,11 @@ class HomeActivity : Activity() {
 
     private fun launchApp(app: ResolveInfo) {
         val ai = app.activityInfo
-        val intent = Intent(Intent.ACTION_MAIN).apply {
+        startActivity(Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
             setClassName(ai.packageName, ai.name)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        }
-        startActivity(intent)
+        })
         overridePendingTransition(0, 0)
     }
 
@@ -402,7 +491,7 @@ class HomeActivity : Activity() {
 }
 
 ==================================================
-FILE: kotlin/com/micro/launcher/DrawerActivity.kt
+FILE: app/src/main/kotlin/com/micro/launcher/DrawerActivity.kt
 ==================================================
 package com.micro.launcher
 
@@ -433,12 +522,10 @@ class DrawerActivity : Activity() {
         val grid = findViewById<GridView>(R.id.drawer_grid)
         grid.adapter = adapter
 
-        // Toque: abre app
         grid.setOnItemClickListener { _, _, pos, _ ->
             launchApp(allApps[pos])
         }
 
-        // Long click: adiciona à home
         grid.setOnItemLongClickListener { _, _, pos, _ ->
             val app = allApps[pos]
             val key = key(app)
@@ -448,12 +535,6 @@ class DrawerActivity : Activity() {
             }
             true
         }
-
-        // Toque fora do grid fecha a gaveta
-        findViewById<android.view.View>(R.id.drawer_grid)
-            .let { } // grid ocupa tudo
-
-        // Back fecha
     }
 
     override fun onBackPressed() {
@@ -464,20 +545,19 @@ class DrawerActivity : Activity() {
     private fun loadApps() {
         allApps.clear()
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val list = packageManager.queryIntentActivities(intent, PackageManager.GET_META_DATA)
+        packageManager.queryIntentActivities(intent, PackageManager.GET_META_DATA)
             .filter { it.activityInfo.packageName != packageName }
             .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
-        allApps.addAll(list)
+            .also { allApps.addAll(it) }
     }
 
     private fun launchApp(app: ResolveInfo) {
         val ai = app.activityInfo
-        val intent = Intent(Intent.ACTION_MAIN).apply {
+        startActivity(Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
             setClassName(ai.packageName, ai.name)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        }
-        startActivity(intent)
+        })
         overridePendingTransition(0, 0)
         finish()
         overridePendingTransition(0, 0)
@@ -488,8 +568,5 @@ class DrawerActivity : Activity() {
 }
 
 ==================================================
-# FIM DO PROJETO
-==================================================
-# Tamanho estimado do APK release (com R8 + shrinkResources): ~38–48 KB
-# Sem nenhuma lib externa. Apenas SDK Android puro.
+# FIM — APK estimado: ~38–48 KB (release + R8 + shrink)
 ==================================================
