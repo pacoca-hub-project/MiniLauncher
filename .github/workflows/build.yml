@@ -15,6 +15,7 @@ jobs:
 
       - name: Extrair arquivos do projeto.txt
         run: |
+          rm -rf app settings.gradle build.gradle gradle.properties
           python3 - << 'PY'
           import re, os
           t = open('projeto.txt', encoding='utf-8').read()
@@ -29,15 +30,8 @@ jobs:
       - name: Checar estrutura
         run: |
           ok=1
-          for f in settings.gradle build.gradle app/build.gradle app/proguard-rules.pro \
-            app/src/main/AndroidManifest.xml \
-            app/src/main/kotlin/com/micro/launcher/HomeActivity.kt \
-            app/src/main/kotlin/com/micro/launcher/DrawerActivity.kt \
-            app/src/main/kotlin/com/micro/launcher/AppAdapter.kt \
-            app/src/main/res/layout/activity_home.xml \
-            app/src/main/res/layout/activity_drawer.xml \
-            app/src/main/res/layout/item_app.xml \
-            app/src/main/res/values/strings.xml; do
+          for f in settings.gradle build.gradle gradle.properties app/build.gradle app/p.pro \
+            app/src/main/AndroidManifest.xml app/src/main/kotlin/m/l/A.kt; do
             [ -f "$f" ] || { echo "::error::FALTANDO: $f"; ok=0; }
           done
           if [ $ok = 0 ]; then
@@ -74,10 +68,11 @@ jobs:
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           OUT=app/build/outputs/apk/release
-          keytool -genkey -keystore k.jks -alias m -keyalg RSA -keysize 2048 \
+          keytool -genkey -keystore k.jks -alias m -keyalg EC -keysize 256 \
             -validity 10000 -storepass android -keypass android -dname "CN=micro"
           "$BT/zipalign" -f 4 $OUT/app-release-unsigned.apk $OUT/aligned.apk
           "$BT/apksigner" sign --ks k.jks --ks-pass pass:android \
+            --v1-signing-enabled false \
             --out $OUT/micro-launcher.apk $OUT/aligned.apk
 
       - name: Tamanho do APK
