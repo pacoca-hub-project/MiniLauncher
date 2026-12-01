@@ -1,3 +1,18 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Extrair arquivos do projeto.txt
         run: |
           rm -rf src
@@ -13,3 +28,22 @@
               open(p, 'w', encoding='utf-8').write(parts[i+1].strip('\n') + '\n')
               print('criado:', p)
           PY
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Instalar Zopfli
+        run: pip install zopfli==0.4.3 || pip install --break-system-packages zopfli==0.4.3
+
+      - name: Build APK
+        working-directory: src
+        run: sh build.sh
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: micro-launcher
+          path: src/out/micro-launcher.apk
