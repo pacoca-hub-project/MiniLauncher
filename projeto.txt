@@ -1,4 +1,4 @@
-PROJETO: MiniLauncher v5 (1 Activity, 1 arquivo Java, zero libs, sem Gradle, sem aapt2)
+PROJETO: MiniLauncher v6 (so texto, 1 Activity, 1 arquivo Java, zero libs, sem Gradle, sem aapt2)
 Suba SOMENTE 2 arquivos no GitHub:
   1) projeto.txt  (na raiz)
   2) .github/workflows/build.yml
@@ -12,58 +12,29 @@ Cada arquivo comeca numa linha "##### FILE: caminho".
 ##### FILE: A.java
 package m.l;
 
-import android.app.Activity;
+import android.app.ListActivity;
 import android.content.*;
 import android.content.pm.*;
-import android.graphics.drawable.Drawable;
 import android.os.Bundle;
-import android.view.*;
+import android.view.View;
 import android.widget.*;
 import java.util.*;
 
-public class A extends Activity implements AdapterView.OnItemClickListener, AdapterView.OnItemLongClickListener {
+public class A extends ListActivity implements AdapterView.OnItemLongClickListener {
     List<ResolveInfo> apps;
-    ArrayAdapter<ResolveInfo> list;
-    GridView grid;
-    boolean drawer, swipe;
-    int seq, icon;
-    float y;
+    final List<ActivityInfo> shown = new ArrayList<>();
+    ArrayAdapter<CharSequence> list;
+    boolean drawer;
+    int seq;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        icon = (int) (44 * getResources().getDisplayMetrics().density);
-        list = new ArrayAdapter<ResolveInfo>(this, 0) {
-            @Override
-            public View getView(int i, View v, ViewGroup p) {
-                TextView t = (TextView) v;
-                if (t == null) {
-                    t = new TextView(A.this);
-                    t.setGravity(17);
-                    t.setTextSize(10);
-                    t.setSingleLine();
-                    t.setTextColor(-1);
-                    t.setShadowLayer(2, 1, 1, 0xFF000000);
-                }
-                t.setHeight(grid.getColumnWidth());
-                ResolveInfo r = getItem(i);
-                Drawable d = r.loadIcon(getPackageManager());
-                d.setBounds(0, 0, icon, icon);
-                t.setCompoundDrawables(null, d, null, null);
-                t.setText(r.nonLocalizedLabel);
-                return t;
-            }
-        };
-        grid = new GridView(this);
-        grid.setNumColumns(4);
-        grid.setSelector(android.R.color.transparent);
-        grid.setAdapter(list);
-        grid.setOnItemClickListener(this);
-        grid.setOnItemLongClickListener(this);
-        setContentView(grid);
+        setListAdapter(list = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1));
+        getListView().setOnItemLongClickListener(this);
     }
 
-    // recarrega a lista so se algum pacote mudou
+    // recarrega os apps so se algum pacote mudou
     @Override
     protected void onResume() {
         super.onResume();
@@ -82,21 +53,24 @@ public class A extends Activity implements AdapterView.OnItemClickListener, Adap
     void show(boolean d) {
         drawer = d;
         list.clear();
+        shown.clear();
         for (ResolveInfo r : apps)
-            if (d || getPreferences(0).contains(r.activityInfo.name)) list.add(r);
-        grid.setBackgroundColor(d ? 0xCC000000 : 0);
-        grid.setSelection(0);
+            if (d || getPreferences(0).contains(r.activityInfo.name)) {
+                shown.add(r.activityInfo);
+                list.add(r.nonLocalizedLabel);
+            }
     }
 
-    public void onItemClick(AdapterView<?> a, View v, int i, long id) {
-        ActivityInfo c = list.getItem(i).activityInfo;
+    @Override
+    protected void onListItemClick(ListView l, View v, int i, long id) {
+        ActivityInfo c = shown.get(i);
         // NEW_TASK | NO_ANIMATION
         startActivity(new Intent().setClassName(c.packageName, c.name).addFlags(0x10010000));
     }
 
     // segurar: na gaveta fixa, na tela inicial remove
     public boolean onItemLongClick(AdapterView<?> a, View v, int i, long id) {
-        String k = list.getItem(i).activityInfo.name;
+        String k = shown.get(i).name;
         SharedPreferences.Editor e = getPreferences(0).edit();
         if (drawer) e.putBoolean(k, true).apply();
         else {
@@ -106,24 +80,10 @@ public class A extends Activity implements AdapterView.OnItemClickListener, Adap
         return true;
     }
 
-    // deslizar para cima abre a gaveta
-    @Override
-    public boolean dispatchTouchEvent(MotionEvent e) {
-        if (e.getAction() == 0) {
-            y = e.getY();
-            swipe = !drawer && !grid.canScrollVertically(1);
-        } else if (e.getAction() == 1 && swipe && y - e.getY() > icon) {
-            e.setAction(3);
-            super.dispatchTouchEvent(e);
-            show(true);
-            return true;
-        }
-        return super.dispatchTouchEvent(e);
-    }
-
+    // voltar abre e fecha a gaveta
     @Override
     public void onBackPressed() {
-        show(false);
+        show(!drawer);
     }
 }
 
@@ -136,18 +96,20 @@ NS = 'http://schemas.android.com/apk/res/android'
 # atributos android: (id do recurso). A ordem dos ids importa.
 IDS = {'theme': 0x01010000, 'label': 0x01010001, 'name': 0x01010003,
        'exported': 0x01010010, 'launchMode': 0x0101001d, 'minSdkVersion': 0x0101020c,
-       'versionCode': 0x0101021b, 'targetSdkVersion': 0x01010270}
+       'versionCode': 0x0101021b, 'targetSdkVersion': 0x01010270,
+       'hardwareAccelerated': 0x010102d3}
 
 def cat(n): return ('category', {'name': 'android.intent.category.' + n}, [])
 
 TREE = ('manifest', {'package': 'm.l', 'versionCode': 1}, [
     ('uses-sdk', {'minSdkVersion': 26, 'targetSdkVersion': 34}, []),
     ('uses-permission', {'name': 'android.permission.QUERY_ALL_PACKAGES'}, []),
-    ('application', {'theme': ('ref', 0x0103005f), 'label': 'ML'}, [   # Theme.Wallpaper.NoTitleBar
+    ('application', {'theme': ('ref', 0x01030009), 'label': 'ML',   # Theme.Black.NoTitleBar
+                     'hardwareAccelerated': False}, [   # sem GPU: menos RAM
         ('activity', {'name': 'm.l.A', 'exported': True, 'launchMode': 2}, [  # 2 = singleTask
             ('intent-filter', {}, [
                 ('action', {'name': 'android.intent.action.MAIN'}, []),
-                cat('HOME'), cat('DEFAULT')])])])])
+                cat('HOME'), cat('DEFAULT'), cat('LAUNCHER')])])])])
 
 strings = list(IDS)
 def s(x):
@@ -165,7 +127,7 @@ def element(tag, attrs, kids):
     for k, v in sorted(attrs.items(), key=lambda a: IDS.get(a[0], NONE)):
         ns = s(NS) if k in IDS else NONE
         raw = NONE
-        if v is True: typ, val = 0x12, NONE
+        if isinstance(v, bool): typ, val = 0x12, NONE if v else 0
         elif isinstance(v, int): typ, val = 0x10, v
         elif isinstance(v, tuple): typ, val = 0x01, v[1]
         else: typ, val = 0x03, s(v); raw = val
