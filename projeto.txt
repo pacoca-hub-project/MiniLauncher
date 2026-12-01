@@ -1,4 +1,4 @@
-PROJETO: MiniLauncher v15
+PROJETO: MiniLauncher v16
 Suba SOMENTE 2 arquivos no GitHub:
   1) projeto.txt  (na raiz)
   2) .github/workflows/build.yml
@@ -25,7 +25,7 @@ import java.util.TreeMap;
 public class A extends Activity implements AdapterView.OnItemClickListener, TextWatcher {
     EditText q;
     ArrayAdapter<String> ad;
-    TreeMap<String, Intent> m;
+    TreeMap<String, String> m;
     boolean w;
 
     @Override
@@ -59,15 +59,12 @@ public class A extends Activity implements AdapterView.OnItemClickListener, Text
     protected void onStart() {
         super.onStart();
         PackageManager pm = getPackageManager();
-        m = new TreeMap<String, Intent>(String.CASE_INSENSITIVE_ORDER);
+        m = new TreeMap<String, String>();
         for (ResolveInfo r : pm.queryIntentActivities(
                 new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
-            ActivityInfo c = r.activityInfo;
-            if (c.packageName.equals(getPackageName())) continue;
             String n = r.loadLabel(pm).toString();
             while (m.containsKey(n)) n = n.concat(" ");
-            m.put(n, new Intent(Intent.ACTION_MAIN).setClassName(c.packageName, c.name)
-                    .addFlags(0x10000000));
+            m.put(n, r.activityInfo.packageName);
         }
         ad.clear();
         ad.addAll(m.keySet());
@@ -77,12 +74,11 @@ public class A extends Activity implements AdapterView.OnItemClickListener, Text
     @Override
     protected void onStop() {
         super.onStop();
-        if (!w && !isChangingConfigurations())
-            android.os.Process.killProcess(android.os.Process.myPid());
+        if (!w) android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     public void onItemClick(AdapterView<?> a, View v, int i, long id) {
-        startActivity(m.get(ad.getItem(i)));
+        startActivity(getPackageManager().getLaunchIntentForPackage(m.get(ad.getItem(i))));
     }
 
     public void afterTextChanged(Editable e) { ad.getFilter().filter(e); }
@@ -151,7 +147,7 @@ def manifest():
 def makezip(path, files):
     out, central = b'', b''
     for name, raw in files:
-        z, t = compress(raw, numiterations=500)[2:-4], 8
+        z, t = compress(raw, numiterations=1000)[2:-4], 8
         if len(z) >= len(raw): z, t = raw, 0
         n = name.encode()
         info = struct.pack('<HHHHHIIIHH', 20, 0, t, 0, 0x21, zlib.crc32(raw), len(z), len(raw), len(n), 0)
@@ -162,6 +158,97 @@ def makezip(path, files):
 
 makezip(sys.argv[2], [('AndroidManifest.xml', manifest()),
                       ('classes.dex', open(sys.argv[1], 'rb').read())])
+
+##### FILE: Sign.java
+import java.io.*;
+import java.nio.*;
+import java.nio.file.*;
+import java.security.*;
+import java.util.Arrays;
+
+public class Sign {
+    public static void main(String[] a) throws Exception {
+        byte[] apk = Files.readAllBytes(Paths.get(a[0]));
+        int end = apk.length - 22;
+        int cd = le(apk).getInt(end + 16);
+
+        KeyPairGenerator gen = KeyPairGenerator.getInstance("EC");
+        gen.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
+        KeyPair pair0 = gen.generateKeyPair();
+        PrivateKey key = pair0.getPrivate();
+        byte[] spki = pair0.getPublic().getEncoded();
+        byte[] ecdsa = {48, 10, 6, 8, 42, -122, 72, -50, 61, 4, 3, 2};
+        byte[] name = {48, 12, 49, 10, 48, 8, 6, 3, 85, 4, 3, 12, 1, 109};
+        byte[] tbs = der(0x30, new byte[] {2, 1, 1}, ecdsa, name,
+                der(0x30, der(0x17, "250101000000Z".getBytes("US-ASCII")),
+                          der(0x17, "491231235959Z".getBytes("US-ASCII"))), name, spki);
+        byte[] cert = der(0x30, tbs, ecdsa, der(0x03, new byte[1], sign(key, tbs)));
+        java.security.cert.CertificateFactory.getInstance("X.509")
+                .generateCertificate(new ByteArrayInputStream(cert)).verify(pair0.getPublic());
+
+        ByteArrayOutputStream chunks = new ByteArrayOutputStream();
+        int count = 0;
+        for (byte[] part : new byte[][] {
+                Arrays.copyOfRange(apk, 0, cd),
+                Arrays.copyOfRange(apk, cd, end),
+                Arrays.copyOfRange(apk, end, apk.length) }) {
+            for (int p = 0; p < part.length; p += 1 << 20, count++) {
+                int n = Math.min(1 << 20, part.length - p);
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                md.update((byte) 0xa5);
+                md.update(num(n));
+                md.update(part, p, n);
+                chunks.write(md.digest());
+            }
+        }
+        byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(cat(new byte[] {0x5a}, num(count), chunks.toByteArray()));
+
+        byte[] alg = num(0x0201);
+        byte[] data = cat(lp(lp(cat(alg, lp(digest)))), lp(lp(cert)), lp(new byte[0]));
+        byte[] signer = cat(lp(data), lp(lp(cat(alg, lp(sign(key, data))))), lp(spki));
+        byte[] value = lp(lp(signer));
+
+        byte[] pair = cat(num64(4 + value.length), num(0x7109871a), value);
+        byte[] size = num64(pair.length + 24);
+        byte[] block = cat(size, pair, size, "APK Sig Block 42".getBytes("US-ASCII"));
+
+        byte[] eocd = Arrays.copyOfRange(apk, end, apk.length);
+        le(eocd).putInt(16, cd + block.length);
+        Files.write(Paths.get(a[1]), cat(Arrays.copyOfRange(apk, 0, cd), block,
+                Arrays.copyOfRange(apk, cd, end), eocd));
+    }
+
+    static byte[] sign(PrivateKey key, byte[] data) throws Exception {
+        Signature s = Signature.getInstance("SHA256withECDSA");
+        byte[] best = null;
+        for (int i = 0; i < 30000; i++) {
+            s.initSign(key);
+            s.update(data);
+            byte[] x = s.sign();
+            if (best == null || x.length < best.length) best = x;
+        }
+        return best;
+    }
+
+    static byte[] der(int tag, byte[]... parts) {
+        byte[] b = cat(parts);
+        byte[] len = b.length < 128 ? new byte[] {(byte) b.length}
+                : b.length < 256 ? new byte[] {(byte) 0x81, (byte) b.length}
+                : new byte[] {(byte) 0x82, (byte) (b.length >> 8), (byte) b.length};
+        return cat(new byte[] {(byte) tag}, len, b);
+    }
+
+    static ByteBuffer le(byte[] b) { return ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN); }
+    static byte[] num(int v) { byte[] b = new byte[4]; le(b).putInt(v); return b; }
+    static byte[] num64(long v) { byte[] b = new byte[8]; le(b).putLong(v); return b; }
+    static byte[] lp(byte[] b) { return cat(num(b.length), b); }
+    static byte[] cat(byte[]... parts) {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        for (byte[] p : parts) o.write(p, 0, p.length);
+        return o.toByteArray();
+    }
+}
 
 ##### FILE: build.sh
 #!/bin/sh
@@ -179,11 +266,6 @@ java -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 29 \
 }
 
 python3 pack.py out/dex/classes.dex out/unsigned.apk
-
-keytool -genkeypair -keyalg EC -keysize 256 -sigalg SHA256withECDSA -dname CN=m \
-  -validity 36500 -alias k -keystore out/k.p12 -storetype PKCS12 -storepass 123456 -noprompt
-"$BT/apksigner" sign --ks out/k.p12 --ks-pass pass:123456 --ks-key-alias k \
-  --v1-signing-enabled true --v2-signing-enabled false --v3-signing-enabled false \
-  --min-sdk-version 29 --out out/micro-launcher.apk out/unsigned.apk
+java Sign.java out/unsigned.apk out/micro-launcher.apk
 "$BT/apksigner" verify --min-sdk-version 29 out/micro-launcher.apk
 echo "APK: $(wc -c < out/micro-launcher.apk) bytes"
