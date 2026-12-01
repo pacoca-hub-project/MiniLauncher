@@ -16,42 +16,22 @@ import android.app.Activity;
 import android.app.role.RoleManager;
 import android.content.*;
 import android.content.pm.*;
-import android.graphics.drawable.Drawable;
+import android.graphics.*;
+import android.graphics.drawable.*;
 import android.os.Bundle;
 import android.view.*;
 import android.widget.*;
 
 public class A extends Activity implements AdapterView.OnItemClickListener {
-    ArrayAdapter<ResolveInfo> list;
     GridView grid;
-    int seq;
+    int s;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        list = new ArrayAdapter<ResolveInfo>(this, 0) {
-            @Override
-            public View getView(int i, View v, ViewGroup p) {
-                TextView t = (TextView) v;
-                if (t == null) {
-                    t = new TextView(A.this);
-                    t.setGravity(17);
-                    t.setSingleLine();
-                    t.setTextSize(12);
-                }
-                t.setHeight(grid.getColumnWidth());
-                ResolveInfo r = getItem(i);
-                Drawable d = r.loadIcon(getPackageManager());
-                int s = getResources().getDimensionPixelSize(android.R.dimen.app_icon_size);
-                d.setBounds(0, 0, s, s);
-                t.setCompoundDrawables(null, d, null, null);
-                t.setText(r.nonLocalizedLabel);
-                return t;
-            }
-        };
+        s = getResources().getDimensionPixelSize(android.R.dimen.app_icon_size);
         grid = new GridView(this);
         grid.setNumColumns(4);
-        grid.setAdapter(list);
         grid.setOnItemClickListener(this);
         setContentView(grid);
         // pede para ser o launcher padrao (Android 10+)
@@ -62,28 +42,58 @@ public class A extends Activity implements AdapterView.OnItemClickListener {
         }
     }
 
-    // recarrega a lista so se algum pacote mudou
+    // monta a lista ao aparecer; em onStop tudo (lista, views, bitmaps) e solto
     @Override
-    protected void onResume() {
-        super.onResume();
+    protected void onStart() {
+        super.onStart();
         PackageManager pm = getPackageManager();
-        ChangedPackages c = pm.getChangedPackages(seq);
-        if (c != null) seq = c.getSequenceNumber();
-        if (c != null || list.isEmpty()) {
-            list.clear();
-            for (ResolveInfo r : pm.queryIntentActivities(
-                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0))
-                if (!r.activityInfo.packageName.equals(getPackageName())) {   // esconde o proprio ML
-                    r.nonLocalizedLabel = r.loadLabel(pm);
-                    list.add(r);
-                }
-            list.sort(new ResolveInfo.DisplayNameComparator(pm));
-        }
+        ArrayAdapter<ResolveInfo> list = new ArrayAdapter<ResolveInfo>(this, 0) {
+            @Override
+            public View getView(int i, View v, ViewGroup p) {
+                TextView t = (TextView) v;
+                Bitmap b;
+                if (t == null) {
+                    t = new TextView(A.this);
+                    t.setGravity(17);
+                    t.setSingleLine();
+                    t.setTextSize(12);
+                    // 1 bitmap pequeno por celula, reaproveitado a cada rebind
+                    b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
+                    t.setTag(b);
+                    BitmapDrawable d = new BitmapDrawable(getResources(), b);
+                    d.setBounds(0, 0, s, s);
+                    t.setCompoundDrawables(null, d, null, null);
+                } else b = (Bitmap) t.getTag();
+                ResolveInfo r = getItem(i);
+                Drawable d = r.loadIcon(getPackageManager());
+                d.setBounds(0, 0, s, s);
+                b.eraseColor(0);
+                d.draw(new Canvas(b));
+                t.setHeight(grid.getColumnWidth());
+                t.setText(r.nonLocalizedLabel);
+                return t;
+            }
+        };
+        for (ResolveInfo r : pm.queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0))
+            if (!r.activityInfo.packageName.equals(getPackageName())) {   // esconde o proprio ML
+                r.nonLocalizedLabel = r.loadLabel(pm);
+                list.add(r);
+            }
+        list.sort(new ResolveInfo.DisplayNameComparator(pm));
+        grid.setAdapter(list);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        grid.setAdapter(null);
     }
 
     public void onItemClick(AdapterView<?> a, View v, int i, long id) {
-        ActivityInfo c = list.getItem(i).activityInfo;
-        startActivity(new Intent().setClassName(c.packageName, c.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        ActivityInfo c = ((ResolveInfo) a.getItemAtPosition(i)).activityInfo;
+        startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(c.packageName, c.name).addFlags(0x10200000));   // NEW_TASK | RESET_TASK_IF_NEEDED
     }
 
     // launcher nao fecha com o botao voltar
@@ -99,16 +109,16 @@ from zopfli.zlib import compress
 
 NS = 'http://schemas.android.com/apk/res/android'
 # atributos android: (id do recurso). A ordem dos ids importa.
-IDS = {'theme': 0x01010000, 'label': 0x01010001, 'name': 0x01010003,
-       'exported': 0x01010010, 'launchMode': 0x0101001d, 'minSdkVersion': 0x0101020c, 'targetSdkVersion': 0x01010270}
+IDS = {'theme': 0x01010000, 'name': 0x01010003, 'exported': 0x01010010, 'launchMode': 0x0101001d,
+       'targetSdkVersion': 0x01010270, 'hardwareAccelerated': 0x010102d3}
 
 def cat(n): return ('category', {'name': 'android.intent.category.' + n}, [])
 
 TREE = ('manifest', {'package': 'm.l'}, [
-    ('uses-sdk', {'minSdkVersion': 26, 'targetSdkVersion': 34}, []),
+    ('uses-sdk', {'targetSdkVersion': 34}, []),
     ('uses-permission', {'name': 'android.permission.QUERY_ALL_PACKAGES'}, []),
-    ('application', {'theme': ('ref', 0x0103013d), 'label': 'ML'}, [   # Theme.DeviceDefault.Wallpaper.NoTitleBar
-        ('activity', {'name': 'm.l.A', 'exported': True, 'launchMode': 2}, [  # 2 = singleTask
+    ('application', {'theme': ('ref', 0x0103013d), 'hardwareAccelerated': False}, [   # Theme.DeviceDefault.Wallpaper.NoTitleBar; sem GPU = menos RAM
+        ('activity', {'name': '.A', 'exported': True, 'launchMode': 2}, [  # 2 = singleTask
             ('intent-filter', {}, [
                 ('action', {'name': 'android.intent.action.MAIN'}, []),
                 cat('HOME'), cat('DEFAULT'), cat('LAUNCHER')])])])])
