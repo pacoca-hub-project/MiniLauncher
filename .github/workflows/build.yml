@@ -34,6 +34,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Gerar projeto a partir do navegador.txt
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          t = pathlib.Path("navegador.txt").read_text(encoding="utf-8")
+          sep = "=" * 64
+          pat = re.compile(sep + r"\nARQUIVO: (.+?)\n" + sep + r"\n(.*?)(?=\n" + sep + r"\n)", re.S)
+          for name, body in pat.findall(t):
+              name = name.strip()
+              if name.startswith(".github"):
+                  continue
+              f = pathlib.Path(name)
+              f.parent.mkdir(parents=True, exist_ok=True)
+              f.write_text(body.strip() + "\n", encoding="utf-8")
+              print("criado:", name)
+          PY
+
       - name: Instalar Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -49,8 +67,17 @@ jobs:
             libjavascriptcoregtk-4.1-dev libsoup-3.0-dev libxdo-dev \
             libayatana-appindicator3-dev librsvg2-dev libssl-dev
 
+      - name: Localizar Cargo.toml
+        shell: bash
+        run: |
+          M=$(find . -name Cargo.toml -not -path "*/target/*" -not -path "*/node_modules/*" | head -n 1)
+          if [ -z "$M" ]; then echo "Cargo.toml não encontrado no repositório"; exit 1; fi
+          echo "MANIFEST=$M" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=${{ github.workspace }}/target" >> "$GITHUB_ENV"
+
       - name: Compilar (release)
-        run: cargo build --release
+        shell: bash
+        run: cargo build --release --manifest-path "$MANIFEST"
 
       - name: Enviar binário
         uses: actions/upload-artifact@v4
