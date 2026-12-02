@@ -1,55 +1,60 @@
-name: Build APK
+name: Build Navegador
+
 on:
   push:
     branches: [main, master]
+    tags: ["v*"]
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            artifact: navegador-linux
+            bin: navegador
+          - os: windows-latest
+            artifact: navegador-windows
+            bin: navegador.exe
+          - os: macos-latest
+            artifact: navegador-macos
+            bin: navegador
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Extrair projeto.txt
+      - name: Instalar Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache do Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Dependências do Linux
+        if: runner.os == 'Linux'
         run: |
-          python3 - <<'EOF'
-          import os, re
-          def salvar(p, b):
-              if p:
-                  d = os.path.dirname(p)
-                  if d:
-                      os.makedirs(d, exist_ok=True)
-                  open(p, 'w', encoding='utf-8', newline='\n').write(''.join(b))
-          cur, buf = None, []
-          for l in open('projeto.txt', encoding='utf-8'):
-              m = re.match(r'^##### FILE: (.+?)\s*$', l)
-              if m:
-                  salvar(cur, buf)
-                  cur, buf = m.group(1), []
-              else:
-                  buf.append(l)
-          salvar(cur, buf)
-          EOF
-          find . -path ./.git -prune -o -type f -print | sort
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libjavascriptcoregtk-4.1-dev libsoup-3.0-dev libxdo-dev \
+            libayatana-appindicator3-dev librsvg2-dev libssl-dev
 
-      - uses: actions/setup-java@v4
+      - name: Compilar (release)
+        run: cargo build --release
+
+      - name: Enviar binário
+        uses: actions/upload-artifact@v4
         with:
-          distribution: temurin
-          java-version: 17
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.7
-
-      - name: Chave de assinatura (debug)
-        run: |
-          mkdir -p ~/.android
-          [ -f ~/.android/debug.keystore ] || keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-
-      - name: Compilar
-        run: gradle assembleRelease --no-daemon
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: TecladoLeve
-          path: app/build/outputs/apk/release/*.apk
+          name: ${{ matrix.artifact }}
+          path: target/release/${{ matrix.bin }}
+          if-no-files-found: error
