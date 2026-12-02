@@ -1,217 +1,233 @@
 ################################################################
-# NAVEGADOR (Rust + wry/tao) — PROJETO COMPLETO
-# Crie cada arquivo abaixo com o caminho indicado (o build.yml
-# fica à parte, em .github/workflows/) e faça push para o GitHub.
-# O Actions compila Linux, Windows e macOS.
-# (Rust usa Cargo — não precisa de Gradle.)
+# NAVEGADOR ANDROID (APK) — Rust + Tauri 2
+# Crie cada arquivo abaixo com o caminho indicado, faça push e
+# o build.yml (em .github/workflows/, à parte) gera o APK.
+# Quem lê este arquivo é o próprio build.yml: basta manter
+# o navegador.txt na raiz do repositório.
 ################################################################
 
 ================================================================
 ARQUIVO: .gitignore
 ================================================================
 /target
-Cargo.lock.bak
+/src-tauri/target
+/src-tauri/gen
+/src-tauri/icons
+app-icon.png
+node_modules
 
 ================================================================
-ARQUIVO: Cargo.toml
+ARQUIVO: src-tauri/Cargo.toml
 ================================================================
 [package]
 name = "navegador"
 version = "0.1.0"
 edition = "2021"
-description = "Navegador simples e seguro em Rust"
+description = "Navegador simples e seguro em Rust (Android)"
+
+[lib]
+name = "navegador_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
-wry = "0.50"
-tao = "0.32"
-url = "2"
+tauri = { version = "2", features = [] }
 
 [profile.release]
-opt-level = 3
+opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
 
 ================================================================
-ARQUIVO: src/main.rs
+ARQUIVO: src-tauri/build.rs
 ================================================================
-#![forbid(unsafe_code)]
-#![cfg_attr(all(not(debug_assertions), windows), windows_subsystem = "windows")]
-
-use tao::{
-    event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder},
-    window::WindowBuilder,
-};
-use url::Url;
-use wry::{
-    dpi::{LogicalPosition, LogicalSize},
-    PageLoadEvent, Rect, WebViewBuilder,
-};
-
-const TOOLBAR_H: f64 = 56.0;
-const HOME: &str = "https://duckduckgo.com/";
-
-enum Ev {
-    Page(bool, String),
-    Cmd(String),
+fn main() {
+    tauri_build::build()
 }
 
-const TOOLBAR_HTML: &str = r#"<!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<style>
-:root{color-scheme:light dark}
-*{box-sizing:border-box;margin:0;font-family:system-ui,sans-serif}
-body{height:56px;background:#f1f3f4;display:flex;align-items:center;gap:6px;padding:0 10px;position:relative;overflow:hidden}
-@media(prefers-color-scheme:dark){body{background:#2b2d31}input{background:#1e1f22!important;color:#eee!important}button{color:#eee!important}}
-button{border:0;background:transparent;font-size:18px;width:34px;height:34px;border-radius:17px;cursor:pointer}
-button:hover{background:rgba(128,128,128,.25)}
-#box{flex:1;display:flex;align-items:center;background:#fff;border-radius:18px;padding:0 12px;height:36px;gap:8px}
-@media(prefers-color-scheme:dark){#box{background:#1e1f22}}
-#lock{font-size:13px;opacity:.8}
-input{flex:1;border:0;outline:0;background:transparent;font-size:14px;height:34px}
-#bar{position:absolute;left:0;bottom:0;height:3px;width:100%;overflow:hidden;display:none}
-#bar.on{display:block}
-#bar i{display:block;height:100%;width:35%;background:#1a73e8;border-radius:2px;animation:run 1.1s ease-in-out infinite}
-@keyframes run{0%{margin-left:-35%}100%{margin-left:100%}}
-</style></head><body>
-<button title="Voltar" onclick="ipc.postMessage('back')">&#8592;</button>
-<button title="Avançar" onclick="ipc.postMessage('forward')">&#8594;</button>
-<button title="Recarregar" onclick="ipc.postMessage('reload')">&#8635;</button>
-<button title="Início" onclick="ipc.postMessage('go:https://duckduckgo.com/')">&#8962;</button>
-<div id="box"><span id="lock">&#128269;</span>
-<input id="u" placeholder="Pesquise ou digite um endereço" autocomplete="off" spellcheck="false"></div>
-<div id="bar"><i></i></div>
-<script>
-const u=document.getElementById('u'),bar=document.getElementById('bar'),lock=document.getElementById('lock');
-const ipc=window.ipc;
-u.addEventListener('keydown',e=>{if(e.key==='Enter'){ipc.postMessage('go:'+u.value);u.blur()}});
-u.addEventListener('focus',()=>u.select());
-function setState(url,loading){
-  if(document.activeElement!==u)u.value=url;
-  lock.textContent=url.startsWith('https://')?'\u{1F512}':'\u26A0';
-  bar.className=loading?'on':'';
-}
-</script></body></html>"#;
-
-fn resolve(input: &str) -> Url {
-    let t = input.trim();
-    if let Ok(mut u) = Url::parse(t) {
-        match u.scheme() {
-            "https" => return u,
-            "http" => {
-                let local = matches!(u.host_str(), Some("localhost") | Some("127.0.0.1"));
-                if !local {
-                    let _ = u.set_scheme("https");
-                }
-                return u;
-            }
-            _ => {}
-        }
-    }
-    if !t.is_empty() && !t.contains(char::is_whitespace) && t.contains('.') {
-        if let Ok(u) = Url::parse(&format!("https://{t}")) {
-            return u;
-        }
-    }
-    Url::parse_with_params("https://duckduckgo.com/", &[("q", t)]).unwrap()
+================================================================
+ARQUIVO: src-tauri/tauri.conf.json
+================================================================
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Navegador",
+  "version": "0.1.0",
+  "identifier": "com.navegador.app",
+  "build": {
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "android": { "minSdkVersion": 24 }
+  }
 }
 
-fn allowed(url: &str) -> bool {
-    match Url::parse(url) {
-        Ok(u) => match u.scheme() {
-            "https" => true,
-            "http" => matches!(u.host_str(), Some("localhost") | Some("127.0.0.1")),
-            "about" => url == "about:blank",
-            _ => false,
-        },
-        Err(_) => false,
+================================================================
+ARQUIVO: src-tauri/src/main.rs
+================================================================
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+fn main() {
+    navegador_lib::run()
+}
+
+================================================================
+ARQUIVO: src-tauri/src/lib.rs
+================================================================
+use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+const OVERLAY: &str = include_str!("overlay.js");
+
+fn permitido(url: &tauri::Url) -> bool {
+    match url.scheme() {
+        "https" => true,
+        "http" => matches!(url.host_str(), Some("localhost") | Some("127.0.0.1")),
+        "about" => url.as_str() == "about:blank",
+        _ => false,
     }
 }
 
-fn bounds(w: f64, h: f64) -> (Rect, Rect) {
-    (
-        Rect {
-            position: LogicalPosition::new(0.0, 0.0).into(),
-            size: LogicalSize::new(w, TOOLBAR_H).into(),
-        },
-        Rect {
-            position: LogicalPosition::new(0.0, TOOLBAR_H).into(),
-            size: LogicalSize::new(w, (h - TOOLBAR_H).max(1.0)).into(),
-        },
-    )
-}
-
-fn main() -> wry::Result<()> {
-    let event_loop = EventLoopBuilder::<Ev>::with_user_event().build();
-    let proxy = event_loop.create_proxy();
-
-    let window = WindowBuilder::new()
-        .with_title("Navegador")
-        .with_inner_size(tao::dpi::LogicalSize::new(1100.0, 750.0))
-        .build(&event_loop)
-        .expect("janela");
-
-    let scale = window.scale_factor();
-    let s = window.inner_size();
-    let (tb, ct) = bounds(s.width as f64 / scale, s.height as f64 / scale);
-
-    let p1 = proxy.clone();
-    let toolbar = WebViewBuilder::new()
-        .with_bounds(tb)
-        .with_html(TOOLBAR_HTML)
-        .with_navigation_handler(|u| u.starts_with("about:") || u.starts_with("data:"))
-        .with_ipc_handler(move |req| {
-            let _ = p1.send_event(Ev::Cmd(req.body().to_string()));
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            WebviewWindowBuilder::new(
+                app,
+                "main",
+                WebviewUrl::External("https://duckduckgo.com/".parse().unwrap()),
+            )
+            .initialization_script(OVERLAY)
+            .on_navigation(|url| permitido(url))
+            .build()?;
+            Ok(())
         })
-        .build_as_child(&window)?;
+        .run(tauri::generate_context!())
+        .expect("erro ao iniciar o navegador");
+}
 
-    let p2 = proxy.clone();
-    let content = WebViewBuilder::new()
-        .with_bounds(ct)
-        .with_url(HOME)
-        .with_navigation_handler(|u| allowed(&u))
-        .with_new_window_req_handler(|u| allowed(&u))
-        .with_on_page_load_handler(move |ev, url| {
-            let _ = p2.send_event(Ev::Page(matches!(ev, PageLoadEvent::Started), url));
-        })
-        .build_as_child(&window)?;
+================================================================
+ARQUIVO: src-tauri/src/overlay.js
+================================================================
+(function () {
+  if (window.top !== window || window.__navegador) return;
+  window.__navegador = true;
 
-    event_loop.run(move |event, _, flow| {
-        *flow = ControlFlow::Wait;
-        match event {
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
-                *flow = ControlFlow::Exit
-            }
-            Event::WindowEvent { event: WindowEvent::Resized(sz), .. } => {
-                let sc = window.scale_factor();
-                let (tb, ct) = bounds(sz.width as f64 / sc, sz.height as f64 / sc);
-                let _ = toolbar.set_bounds(tb);
-                let _ = content.set_bounds(ct);
-            }
-            Event::UserEvent(Ev::Page(loading, url)) => {
-                let _ = toolbar.evaluate_script(&format!("setState({:?},{})", url, loading));
-            }
-            Event::UserEvent(Ev::Cmd(cmd)) => match cmd.as_str() {
-                "back" => { let _ = content.evaluate_script("history.back()"); }
-                "forward" => { let _ = content.evaluate_script("history.forward()"); }
-                "reload" => { let _ = content.evaluate_script("location.reload()"); }
-                c => {
-                    if let Some(q) = c.strip_prefix("go:") {
-                        let _ = content.load_url(resolve(q).as_str());
-                    }
-                }
-            },
-            _ => {}
-        }
+  function resolve(t) {
+    t = (t || '').trim();
+    try {
+      var u = new URL(t);
+      if (u.protocol === 'https:') return u.href;
+      if (u.protocol === 'http:') {
+        if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') return u.href;
+        u.protocol = 'https:';
+        return u.href;
+      }
+    } catch (e) {}
+    if (t && !/\s/.test(t) && t.indexOf('.') > 0) {
+      try { return new URL('https://' + t).href; } catch (e) {}
+    }
+    return 'https://duckduckgo.com/?q=' + encodeURIComponent(t);
+  }
+
+  function mount() {
+    var host = document.createElement('div');
+    host.style.cssText = 'all:initial;position:fixed;top:0;left:0;right:0;z-index:2147483647;';
+    var r = host.attachShadow({ mode: 'closed' });
+    r.innerHTML =
+      '<style>' +
+      '*{box-sizing:border-box;font-family:system-ui,sans-serif}' +
+      '#b{position:relative;display:flex;align-items:center;gap:4px;' +
+      'padding:max(env(safe-area-inset-top,0px),28px) 6px 7px;background:#f1f3f4;color:#222;box-shadow:0 1px 4px rgba(0,0,0,.35)}' +
+      'button{border:0;background:transparent;color:inherit;font-size:20px;width:38px;height:38px;border-radius:19px}' +
+      'button:active{background:rgba(128,128,128,.3)}' +
+      '#box{flex:1;display:flex;align-items:center;gap:6px;background:#fff;border-radius:19px;padding:0 12px;height:38px;min-width:0}' +
+      '#lock{font-size:13px}' +
+      'input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:inherit;font-size:16px;height:36px}' +
+      '#bar{position:absolute;left:0;right:0;bottom:0;height:3px;overflow:hidden;display:none}' +
+      '#bar.on{display:block}' +
+      '#bar i{display:block;height:100%;width:35%;background:#1a73e8;border-radius:2px;animation:run 1.1s ease-in-out infinite}' +
+      '@keyframes run{0%{margin-left:-35%}100%{margin-left:100%}}' +
+      '@media(prefers-color-scheme:dark){#b{background:#2b2d31;color:#eee}#box{background:#1e1f22}}' +
+      '</style>' +
+      '<div id="b">' +
+      '<button id="back">&#8592;</button><button id="fwd">&#8594;</button>' +
+      '<button id="rel">&#8635;</button>' +
+      '<div id="box"><span id="lock"></span>' +
+      '<input id="u" placeholder="Pesquise ou digite um endereço" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"></div>' +
+      '<div id="bar"><i></i></div></div>';
+    document.documentElement.appendChild(host);
+
+    var $ = function (id) { return r.getElementById(id); };
+    var u = $('u'), bar = $('bar'), lock = $('lock');
+    var timer;
+
+    function loading(on) {
+      bar.className = on ? 'on' : '';
+      clearTimeout(timer);
+      if (on) timer = setTimeout(function () { bar.className = ''; }, 15000);
+    }
+    function sync() {
+      if (r.activeElement !== u) u.value = location.href;
+      lock.textContent = location.protocol === 'https:' ? '\uD83D\uDD12' : '\u26A0';
+    }
+
+    $('back').onclick = function () { history.back(); };
+    $('fwd').onclick = function () { history.forward(); };
+    $('rel').onclick = function () { loading(true); location.reload(); };
+    u.addEventListener('focus', function () { u.select(); });
+    u.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        var dest = resolve(u.value);
+        u.blur();
+        loading(true);
+        location.assign(dest);
+      }
     });
-}
+
+    window.addEventListener('beforeunload', function () { loading(true); });
+    window.addEventListener('load', function () { loading(false); sync(); });
+    window.addEventListener('pageshow', function () { loading(false); sync(); });
+    setInterval(sync, 700);
+
+    loading(document.readyState !== 'complete');
+    sync();
+
+    requestAnimationFrame(function () {
+      var h = host.getBoundingClientRect().height;
+      document.documentElement.style.setProperty('padding-top', h + 'px', 'important');
+    });
+  }
+
+  if (document.documentElement) mount();
+  else new MutationObserver(function (_, o) {
+    if (document.documentElement) { o.disconnect(); mount(); }
+  }).observe(document, { childList: true });
+})();
+
+================================================================
+ARQUIVO: dist/index.html
+================================================================
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Navegador</title></head>
+<body></body></html>
 
 ================================================================
 COMO USAR
 ================================================================
-1. Crie na raiz do repositório: Cargo.toml, src/main.rs, .gitignore
-   (o build.yml fica separado em .github/workflows/build.yml)
-2. git push — o Actions gera os binários em "Artifacts".
-3. Local: cargo run --release
+Baixe o APK em Actions > execução > Artifacts > navegador-apk.
