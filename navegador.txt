@@ -1,14 +1,10 @@
 ################################################################
 # NAVEGADOR (Rust + wry/tao) — PROJETO COMPLETO
-# Crie cada arquivo abaixo com o caminho indicado e faça push
-# para o GitHub. O Actions compila Linux, Windows e macOS.
+# Crie cada arquivo abaixo com o caminho indicado (o build.yml
+# fica à parte, em .github/workflows/) e faça push para o GitHub.
+# O Actions compila Linux, Windows e macOS.
 # (Rust usa Cargo — não precisa de Gradle.)
 ################################################################
-
-================================================================
-ARQUIVO: .github/workflows/build.yml
-================================================================
-(use o arquivo build.yml gerado junto com este)
 
 ================================================================
 ARQUIVO: .gitignore
@@ -215,7 +211,7 @@ fn main() -> wry::Result<()> {
 ================================================================
 COMO USAR
 ================================================================
-1. Crie o repositório com: Cargo.toml, src/main.rs, .gitignore,
-   .github/workflows/build.yml
+1. Crie na raiz do repositório: Cargo.toml, src/main.rs, .gitignore
+   (o build.yml fica separado em .github/workflows/build.yml)
 2. git push — o Actions gera os binários em "Artifacts".
 3. Local: cargo run --release
